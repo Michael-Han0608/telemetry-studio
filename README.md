@@ -322,9 +322,12 @@ renderer use identically.
 
 ## License
 
-The source code in this repository is MIT licensed — see [LICENSE](LICENSE).
+[MITNC-1.0](LICENSE-MITNC) covers the original contributions Michael Han owns
+from the preview-seeking changes in [245ad02](https://github.com/Michael-Han0608/telemetry-studio/commit/245ad0277952c5f55f6374581ac6c09c82c79bbc)
+and [713fb11](https://github.com/Michael-Han0608/telemetry-studio/commit/713fb114a316967d225da98e8d26b0f92ea0ef2b).
+The upstream code is distributed under [MIT](LICENSE).
 
-The bundled `Formula1-*.otf` font files under `src/renderer/src/fonts/` are **not** covered by that
-license; they belong to their respective rights holder. They're included so the app's default
-timing-tower styling works out of the box, but if you fork this project for wider redistribution,
+The bundled `Formula1-*.otf` font files under `src/renderer/src/fonts/` belong to
+their respective rights holder and are subject to separate terms. They're included so the
+app's default timing-tower styling works out of the box, but if you fork this project for wider redistribution,
 consider swapping them for a font you have clear rights to.

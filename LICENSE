@@ -26,3 +26,7 @@ This license covers the source code of this project only. It does not extend
 to the bundled "Formula1" font files under src/renderer/src/fonts/, which are
 the property of their respective rights holder and are not covered by the MIT
 grant above. See the README for details.
+
+---
+
+For Michael Han's original contributions in this fork, see LICENSE-MITNC.
