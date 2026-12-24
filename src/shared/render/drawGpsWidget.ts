@@ -8,7 +8,19 @@ import { createRectFitTransform } from './layout'
  * turns when GPS sample spacing is coarse relative to the curve. Must be called between
  * ctx.beginPath() and ctx.stroke(). */
 function tracePath(ctx: Canvas2DLike, points: ProjectedPoint[]): void {
+  if (points.length === 0) return
+  let start = 0
+  for (let i = 1; i <= points.length; i++) {
+    if (i === points.length || points[i].breakBefore) {
+      traceContinuousPath(ctx, points.slice(start, i))
+      start = i
+    }
+  }
+}
+
+function traceContinuousPath(ctx: Canvas2DLike, points: ProjectedPoint[]): void {
   ctx.moveTo(points[0].x, points[0].y)
+  if (points.length === 1) return
   if (points.length === 2) {
     ctx.lineTo(points[1].x, points[1].y)
     return
@@ -64,6 +76,13 @@ export interface GpsWidgetStyle {
   apexMarkerColor: string
   apexMinDropMps: number
   apexMinGapMs: number
+  /** When true, the drawn track shape/bounds (and the dot's visibility) are cropped to just the
+   *  project's trim range instead of the whole recording -- lets a bad-GPS stretch (e.g. parked
+   *  under a roof, sitting on the grid before heading out) be excluded from the map by trimming it
+   *  out of the video, rather than needing the GPS filter itself to detect it. On by default: with
+   *  no trim set (the common case), trimStartMs/trimEndMs already span the whole recording, so this
+   *  is a no-op until the user actually trims something. */
+  trimAware: boolean
 }
 
 export const DEFAULT_GPS_STYLE: GpsWidgetStyle = {
@@ -87,7 +106,8 @@ export const DEFAULT_GPS_STYLE: GpsWidgetStyle = {
   showApexMarkers: false,
   apexMarkerColor: '#ffd60a',
   apexMinDropMps: 8,
-  apexMinGapMs: 1500
+  apexMinGapMs: 1500,
+  trimAware: true
 }
 
 /** The bounds to actually project against for this frame -- the full track's own bounds in 'full'
@@ -142,6 +162,7 @@ export function drawColoredTrackSegments(
   ctx.lineJoin = 'round'
 
   for (let i = 0; i < screenPoints.length - 1; i++) {
+    if (screenPoints[i + 1].breakBefore) continue
     const color =
       style.colorMode === 'speed'
         ? speedSegmentColor(style, speedBounds, (trackSpeeds[i] + trackSpeeds[i + 1]) / 2)

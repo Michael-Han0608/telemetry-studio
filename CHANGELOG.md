@@ -2,6 +2,137 @@
 
 All notable changes to Telemetry Studio are documented here.
 
+## [0.2.0] - 2026-11-01
+
+### Changed
+- **Exports are substantially faster** (contributed by Michael-Han0608, PR #4). Overlay frames are now
+  drawn by two parallel render workers instead of one, in order and with backpressure so memory stays
+  bounded; unchanging layers (dial faces, grids, the full-lap speed graph) are drawn once and reused;
+  and the per-frame JavaScript alpha un-premultiply pass is gone (FFmpeg now reads premultiplied
+  alpha directly). Where the overlay doesn't cover the whole frame, only that region is composited.
+  In the contributor's benchmark (2704x1520 at 50 fps, 9 widgets, NVENC, RTX 4070 Laptop) a 20-second
+  export dropped from 43.9 s to 20.1 s with visually matching output (49.8 dB PSNR, not byte-identical);
+  a full 4K, 4-clip, 10:45 export with 6 widgets also completed on NVENC with CUDA decode here.
+  That speedup combines rendering, caching and decoding changes and is not a general 2x guarantee;
+  renderer memory use is higher (about 405 MiB vs 235 MiB in that benchmark).
+- **GPU decoding is now verified before it is used.** On machines with many CPU threads, asking for
+  CUDA decode could exceed the GPU's decoder surface limit and silently fall back to slow software
+  decoding while still looking like a GPU export. The app now probes the actual source clips for a
+  real CUDA frame, caps CUDA decoder threads at four, and keeps NVENC encoding with software decode
+  if the probe fails.
+- **Exports now write to a temporary file and only replace the destination when finished.**
+  Cancelling an export keeps whatever file was already at that path (previously a cancel deleted
+  it), and a failed or cancelled export leaves no partial file behind. The app also now refuses to
+  export over any of the imported source videos, including excluded chapters, differently-spelled
+  Windows paths, and hard links.
+- Each export attempt now logs one compact performance profile (encoder, decode status, render and
+  write timings); see `docs/export-performance.md`.
+
+### Fixed
+- **A full disk during export was mistaken for a GPU failure.** FFmpeg's "No space left on device"
+  line names the encoder (`h264_nvenc`), so the hardware-failure check treated it as an NVENC fault
+  and restarted the whole export on the CPU, which then ran out of space again. It now stops
+  immediately, removes the partial file, and shows a "not enough disk space" message naming the
+  drive to free up.
+- Packaged builds now include only the production output folders (`out/main`, `out/preload`,
+  `out/renderer`), including the new render-worker chunk.
+
+### Known limitations
+- Long full sessions, real chapter boundaries, packaged installers, and Intel/AMD/macOS hardware
+  exports are not validated for the new export pipeline. CPU canvas drawing and FFmpeg's CPU
+  `overlay` compositor are still used.
+- The original 5.3K export crash reported on GitHub is still open (unchanged from 0.1.25).
+
+## [0.1.25] - 2026-09-27
+
+### Fixed
+- **Export could hang indefinitely (or worse) when the trim range fell entirely within a middle
+  clip of a multi-clip project** — e.g. exporting a short highlight from partway through a long
+  multi-chapter session. The ffmpeg filter graph only ever applied trim to the array's first and
+  last clip, on the assumption trim could only shave time off the very start/end of the whole
+  sequence; a trim window set inside a middle clip fell through that assumption entirely, silently
+  including every OTHER clip in the project untrimmed and forcing ffmpeg to decode and concatenate
+  the whole session merely to discard almost all of it. Confirmed as the cause of this project's own
+  "hangs on frame 10, Cancel takes forever" report on a *trimmed* multi-clip export. **Does not
+  appear to be the same failure as the 5.3K "crash" originally reported on GitHub** — that export
+  looks to have been full/untrimmed, a code path this bug never touched — so that report remains
+  open; see Known limitations below (this replaces the unconfirmed native-rendering-crash theory
+  0.1.24 originally listed there, which is also not confirmed).
+- **A smaller version of the same class of bug remained even for a correctly-selected single clip**:
+  the trim's own start point (however deep into that one clip) was still applied as a filter-graph
+  trim, which decodes and discards every frame from the clip's own beginning up to the trim point
+  before any real output can start — confirmed directly to take ~19s for a 144s throwaway prefix on
+  a real 4K clip. Switched to an ffmpeg input seek (`-ss` before that clip's own `-i`) instead, which
+  decodes only from the nearest preceding keyframe — confirmed to produce byte-identical output
+  frames in ~0.4s instead. This is what remained as a brief (rather than indefinite) pause a few
+  frames into export after the first fix above. Both fixes verified directly against the same real
+  4-clip project end to end: the export that previously never finished now completes in under 90
+  seconds with no perceptible pause, and the output's actual duration matches the requested trim
+  window exactly.
+
+### Known limitations
+- **The original 5.3K export crash reported on GitHub is still open.** Both Fixed entries above were
+  investigated specifically because they produce a very similar symptom (export stalls a few frames
+  in), but the reporter's own export appears to have been a full, untrimmed multi-clip session —
+  verified directly that a full/untrimmed multi-clip export (no trim at all) has no equivalent stall
+  on the hardware available for testing here, so these two fixes don't explain their crash. Root
+  cause still unconfirmed; needs either their real project file, or a reproduction on similar
+  (Apple Silicon, 5.3K source) hardware.
+
+## [0.1.24] - 2026-09-27
+
+### Added
+- **Automatic GoPro chapter ordering and validation on import** — clips are now put in the correct
+  chapter order automatically (`GH01`/`GH02`/... or the older `GOPR`/`GP01`/... naming) instead of
+  relying on whatever order the file picker happens to return, and a selection that mixes clips from
+  two different recordings, or is missing a chapter, is rejected with a clear message instead of
+  silently producing a broken timeline.
+- **Automatic GPS noise filtering** — a physically-implausible GPS position jump (inconsistent with
+  the speed the camera itself reported at that moment) is now detected and removed before it reaches
+  the map/track widgets. Short isolated spikes are bridged (both good sides kept, stitched together);
+  a longer bad stretch is only discarded outright when a clearly dominant, trustworthy segment
+  remains, so a genuinely ambiguous recording is left intact rather than guessed at.
+- **GPS-dependent widgets blank out outside the trustworthy GPS range** — the speedometer, compass,
+  elevation, distance, and map dot now go blank for any moment the GPS filtering above discarded,
+  instead of showing a frozen, misleadingly "current" value from before the gap.
+- **Adjustable start/finish detection radius, and manual lap delete/restore** — if your track's own
+  layout passes close to the line somewhere that isn't the actual line (a pit lane, a hairpin), a
+  false lap could get detected. The detection radius is now adjustable per project (Property Panel,
+  3–40m), and any detected lap can be deleted directly from its timeline marker if one still slips
+  through — excluded from lap/sector timing everywhere (preview and export alike), and kept visible
+  (dimmed) so it can be restored if deleted by mistake.
+- **GPS Track widget: "Crop map to trimmed range"** (on by default) — draws only the GPS between
+  your trim start/end points instead of the whole recording, so a bad-GPS stretch outside the
+  exported range (e.g. parked under cover before heading out) doesn't show up on the map, without
+  needing to also cut it out of the exported video.
+- **Warning before exporting a very high native resolution source** — a banner (with a one-click
+  switch to the YouTube 4K preset) appears when the source is above 4K and "Source quality" export
+  is selected, since a very high native resolution (5.3K+) has been reported to crash export
+  outright on some systems. This is a warning, not a fix for the underlying crash, which is still
+  unresolved — see Known limitations.
+
+### Fixed
+- **Rapid timeline scrubbing could overwhelm the video decoder and make the app lag behind the
+  mouse.** Dragging the scrub bar now updates the playhead and every widget instantly, but the
+  actual (expensive) decoder seek is throttled to the latest position you dragged to, waiting for
+  the decoder to actually be ready before issuing the next one.
+- **Reimporting a project whose first clip happened to share a file path with the previous project
+  didn't reset playback state**, leaving stale seek/proxy data from the old project active in the
+  new one.
+- **Importing multiple clips failed outright if just one of them (commonly the first chapter,
+  recorded before the GPS module had locked on) had no GPS fix yet**, rejecting the whole batch even
+  when every other clip's GPS was fine. That one clip now just contributes a blank stretch instead.
+
+### Known limitations
+- **Export can crash on very high native resolution (5.3K+) source video on some systems**,
+  reported on a Mac mini M4 (Apple Silicon) as an outright crash with no error dialog; downscaling
+  via a delivery preset (e.g. YouTube 4K) works around it. Root cause not yet confirmed. **Update,
+  0.1.25**: two real, related bugs were found and fixed in 0.1.25 (see its Fixed entries) that
+  produce a very similar symptom (a stall a few frames into export) — but the reporter's own export
+  looks to have been a full, untrimmed multi-clip session, a code path neither 0.1.25 fix actually
+  touches, so this is likely still a separate, real issue. Still open; see 0.1.25's own Known
+  limitations entry.
+
 ## [0.1.23] - 2026-08-04
 
 ### Fixed

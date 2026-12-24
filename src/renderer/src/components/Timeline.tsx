@@ -1,11 +1,13 @@
 import { RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { formatTime } from '@shared/format'
 import { clipIndexAtGlobalMs } from '@shared/timeline/clipTiming'
-import { detectLapCrossings, fastestLapRange, lapTimesFromCrossings } from '@shared/telemetry/laps'
+import { detectLapCrossingsDetailed, fastestLapRange, lapTimesFromCrossings } from '@shared/telemetry/laps'
+import { selectableLaps, excludedLapNumbers } from '@shared/telemetry/lapSelection'
 import type { TelemetrySampler } from '@shared/telemetry/sampleAt'
 import { useProjectStore } from '../store/projectStore'
 import { useWidgetStore } from '../store/widgetStore'
 import type { PlayerApi } from './VideoPlayer'
+import { createTrimDragSession, type TrimRange } from './trimDragSession'
 
 interface Props {
   videoRef: RefObject<HTMLVideoElement | null>
@@ -14,10 +16,6 @@ interface Props {
 }
 
 const EDITABLE_TAGS = new Set(['INPUT', 'TEXTAREA', 'SELECT'])
-/** Trim handles can't be dragged closer together than this -- keeps a degenerate zero-length
- *  export range from being reachable by accident. */
-const MIN_TRIM_GAP_MS = 200
-
 type DragMode = 'playhead' | 'trimStart' | 'trimEnd' | null
 
 function Timeline({ videoRef, playerApiRef, sampler }: Props): React.JSX.Element | null {
@@ -28,27 +26,55 @@ function Timeline({ videoRef, playerApiRef, sampler }: Props): React.JSX.Element
   const trimEndMs = useProjectStore((s) => s.trimEndMs)
   const setTrim = useProjectStore((s) => s.setTrim)
   const startFinish = useProjectStore((s) => s.startFinish)
+  const startFinishRadiusM = useProjectStore((s) => s.startFinishRadiusM)
   const crossingAdjustmentsMs = useProjectStore((s) => s.crossingAdjustmentsMs)
+  const ignoredCrossings = useProjectStore((s) => s.ignoredCrossings)
   const nudgeCrossing = useProjectStore((s) => s.nudgeCrossing)
   const resetCrossingAdjustment = useProjectStore((s) => s.resetCrossingAdjustment)
+  const ignoreCrossing = useProjectStore((s) => s.ignoreCrossing)
+  const restoreCrossing = useProjectStore((s) => s.restoreCrossing)
+  const exclusions = useProjectStore((s) => s.excludedLaps)
+  const setLapExcluded = useProjectStore((s) => s.setLapExcluded)
+  const isExporting = useProjectStore((s) => s.isExporting)
+  const [showLapResults, setShowLapResults] = useState(false)
   const widgetSelectedIds = useWidgetStore((s) => s.selectedIds)
 
-  // Start/finish crossings, shared by the "Jump to fastest lap" button, the per-lap timeline
-  // markers below, and their tooltips -- recomputed only when the telemetry/start-finish point
-  // actually change, not per frame.
-  const crossings = useMemo(() => {
+  // EVERY detected crossing (including manually-deleted ones, so their timeline marker can still
+  // be found and restored), shared by the "Jump to fastest lap" button, the per-lap timeline
+  // markers below, and their tooltips -- recomputed only when the telemetry/start-finish
+  // point/radius actually change, not per frame. Each carries a stable `rawIndex` (its position in
+  // the RAW, unadjusted detection order) -- that, not its position in this array, is what
+  // nudge/reset/delete/restore key off of, so it keeps referring to the same physical crossing
+  // regardless of which OTHER crossings have since been deleted.
+  const detailedCrossings = useMemo(() => {
     if (!sampler || !startFinish) return []
-    return detectLapCrossings(sampler.samples, startFinish, undefined, undefined, crossingAdjustmentsMs)
-  }, [sampler, startFinish, crossingAdjustmentsMs])
+    return detectLapCrossingsDetailed(sampler.samples, startFinish, startFinishRadiusM, undefined, crossingAdjustmentsMs, ignoredCrossings)
+  }, [sampler, startFinish, startFinishRadiusM, crossingAdjustmentsMs, ignoredCrossings])
 
-  // Which crossing (by index) the nudge control below is currently adjusting -- selected by
-  // clicking its timeline marker. Cleared whenever the crossing list itself changes shape (new
-  // start/finish point, or a different import) so a stale index can't silently point at a
-  // different lap after a change never intended to affect this control.
-  const [selectedCrossingIndex, setSelectedCrossingIndex] = useState<number | null>(null)
+  // Real (non-deleted) crossings, each tagged with its actual lap number (1-indexed position
+  // among non-deleted crossings) for display -- a deleted crossing in between doesn't consume a
+  // lap number.
+  const crossingsForDisplay = useMemo(() => {
+    let lapNumber = 0
+    return detailedCrossings.map((c) => {
+      if (!c.ignored) lapNumber += 1
+      return { ...c, lapNumber }
+    })
+  }, [detailedCrossings])
+
+  // What lapTimes/fastestLap/the "Fastest lap" button actually want: just the real crossings' cts.
+  const crossings = useMemo(() => detailedCrossings.filter((c) => !c.ignored).map((c) => c.cts), [detailedCrossings])
+  const laps = useMemo(() => selectableLaps(detailedCrossings, exclusions), [detailedCrossings, exclusions])
+  const excludedNumbers = useMemo(() => excludedLapNumbers(detailedCrossings, exclusions), [detailedCrossings, exclusions])
+
+  // Which crossing (by its stable rawIndex) the nudge/delete control below is currently showing --
+  // selected by clicking its timeline marker. Cleared whenever the crossing list itself changes
+  // shape (new start/finish point, a different radius, or a different import) so a stale index
+  // can't silently point at a different lap after a change never intended to affect this control.
+  const [selectedRawIndex, setSelectedRawIndex] = useState<number | null>(null)
   useEffect(() => {
-    setSelectedCrossingIndex(null)
-  }, [sampler, startFinish])
+    setSelectedRawIndex(null)
+  }, [sampler, startFinish, startFinishRadiusM])
 
   // 1 video frame's duration in ms at a given global cts, using whichever clip is actually active
   // there -- same lookup stepFrame already does for the same reason (clips can have different fps).
@@ -61,10 +87,10 @@ function Timeline({ videoRef, playerApiRef, sampler }: Props): React.JSX.Element
     [imported]
   )
 
-  const fastestLap = useMemo(() => fastestLapRange(crossings), [crossings])
+  const fastestLap = useMemo(() => fastestLapRange(crossings, sampler?.samples, excludedNumbers), [crossings, sampler, excludedNumbers])
   // One entry per COMPLETED lap, index-aligned with crossings.slice(1) -- lapTimes[i] is the
   // duration of the lap that just finished at crossings[i + 1].
-  const lapTimes = useMemo(() => lapTimesFromCrossings(crossings), [crossings])
+  const lapTimes = useMemo(() => lapTimesFromCrossings(crossings, sampler?.samples), [crossings, sampler])
 
   const jumpToFastestLap = useCallback(() => {
     if (!fastestLap) return
@@ -80,6 +106,11 @@ function Timeline({ videoRef, playerApiRef, sampler }: Props): React.JSX.Element
 
   const trackRef = useRef<HTMLDivElement>(null)
   const [dragging, setDragging] = useState<DragMode>(null)
+  // Timeline owns this lightweight visual preview while dragging. Shared project time is committed
+  // only on mouseup, so the video decoder and every Canvas widget each receive one update per
+  // gesture instead of one update per pointer movement.
+  const [dragPreviewMs, setDragPreviewMs] = useState<number | null>(null)
+  const [trimPreview, setTrimPreview] = useState<TrimRange | null>(null)
   const dragRafRef = useRef<number | null>(null)
   // Whichever element the CURRENT drag gesture actually started on -- the main scrub track and the
   // sparkline strip below it have different widths/offsets (the track is inset between the
@@ -98,9 +129,16 @@ function Timeline({ videoRef, playerApiRef, sampler }: Props): React.JSX.Element
   }, [])
 
   const seekToRatio = useCallback(
-    (ratio: number) => {
+    (ratio: number, commit: boolean) => {
       if (!imported) return
-      playerApiRef.current?.seekToGlobalMs(ratio * totalDurationMs)
+      const ms = ratio * totalDurationMs
+      if (commit) {
+        setDragPreviewMs(null)
+        playerApiRef.current?.seekToGlobalMs(ms)
+      } else {
+        setDragPreviewMs(ms)
+        playerApiRef.current?.previewGlobalMs(ms)
+      }
     },
     [imported, playerApiRef, totalDurationMs]
   )
@@ -111,7 +149,7 @@ function Timeline({ videoRef, playerApiRef, sampler }: Props): React.JSX.Element
       e.preventDefault()
       dragSourceElementRef.current = trackRef.current
       setDragging('playhead')
-      seekToRatio(ratioFromClientX(e.clientX))
+      seekToRatio(ratioFromClientX(e.clientX), false)
     },
     [imported, ratioFromClientX, seekToRatio]
   )
@@ -121,6 +159,7 @@ function Timeline({ videoRef, playerApiRef, sampler }: Props): React.JSX.Element
       e.preventDefault()
       e.stopPropagation()
       dragSourceElementRef.current = trackRef.current
+      setTrimPreview(null)
       setDragging(which)
     }
   }, [])
@@ -193,7 +232,7 @@ function Timeline({ videoRef, playerApiRef, sampler }: Props): React.JSX.Element
       const rect = sparklineRef.current?.getBoundingClientRect()
       const ratio = rect && rect.width > 0 ? Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width)) : 0
       setDragging('playhead')
-      seekToRatio(ratio)
+      seekToRatio(ratio, false)
     },
     [imported, seekToRatio]
   )
@@ -201,46 +240,55 @@ function Timeline({ videoRef, playerApiRef, sampler }: Props): React.JSX.Element
   useEffect(() => {
     if (!dragging) return
 
-    // rAF-throttled during the drag (cheap, keeps up with a fast mousemove burst); mouseup applies
-    // the release position synchronously instead of relying on a queued rAF, which mouseup's own
-    // cleanup (below) would cancel before it ever fires -- otherwise the final released position is
-    // silently dropped.
-    const applyDragAt = (clientX: number): void => {
+    const trimDrag = dragging === 'playhead' ? null : createTrimDragSession({
+      mode: dragging,
+      range: { trimStartMs, trimEndMs },
+      durationMs: totalDurationMs,
+      onPreview(range) {
+        setTrimPreview(range)
+        const ms = dragging === 'trimStart' ? range.trimStartMs : range.trimEndMs
+        setDragPreviewMs(ms)
+        playerApiRef.current?.previewGlobalMs(ms)
+      },
+      onCommit(range) {
+        setTrim(range.trimStartMs, range.trimEndMs)
+        setTrimPreview(null)
+        setDragPreviewMs(null)
+        playerApiRef.current?.seekToGlobalMs(dragging === 'trimStart' ? range.trimStartMs : range.trimEndMs)
+      }
+    })
+
+    // Only Timeline's lightweight playhead/trim draft changes during a drag. On release, publish
+    // the range and perform one native video seek; GPS caches keep their existing geometry until
+    // then, and scrubbing across GoPro chapters cannot build a queue of decoder work.
+    const applyDragAt = (clientX: number, commit: boolean): void => {
       const ratio = ratioFromClientX(clientX)
       const ms = ratio * totalDurationMs
       if (dragging === 'playhead') {
-        seekToRatio(ratio)
-      } else if (dragging === 'trimStart') {
-        const clampedMs = Math.min(ms, trimEndMs - MIN_TRIM_GAP_MS)
-        setTrim(clampedMs, trimEndMs)
-        // Seeks the video to the handle's own new position (not wherever the playhead already was)
-        // so you can see exactly where the trim will start/end while still dragging, same reasoning
-        // as the playhead branch just above -- previously only the trim mask/handle moved, the video
-        // itself stayed wherever it was.
-        playerApiRef.current?.seekToGlobalMs(clampedMs)
+        seekToRatio(ratio, commit)
       } else {
-        const clampedMs = Math.max(ms, trimStartMs + MIN_TRIM_GAP_MS)
-        setTrim(trimStartMs, clampedMs)
-        playerApiRef.current?.seekToGlobalMs(clampedMs)
+        if (commit) trimDrag?.commit(ms)
+        else trimDrag?.preview(ms)
       }
     }
 
     const onMouseMove = (e: MouseEvent): void => {
       if (dragRafRef.current !== null) cancelAnimationFrame(dragRafRef.current)
-      dragRafRef.current = requestAnimationFrame(() => applyDragAt(e.clientX))
+      dragRafRef.current = requestAnimationFrame(() => applyDragAt(e.clientX, false))
     }
     const onMouseUp = (e: MouseEvent): void => {
       if (dragRafRef.current !== null) {
         cancelAnimationFrame(dragRafRef.current)
         dragRafRef.current = null
       }
-      applyDragAt(e.clientX)
+      applyDragAt(e.clientX, true)
       setDragging(null)
     }
 
     window.addEventListener('mousemove', onMouseMove)
     window.addEventListener('mouseup', onMouseUp)
     return () => {
+      trimDrag?.cancel()
       window.removeEventListener('mousemove', onMouseMove)
       window.removeEventListener('mouseup', onMouseUp)
       if (dragRafRef.current !== null) cancelAnimationFrame(dragRafRef.current)
@@ -314,14 +362,19 @@ function Timeline({ videoRef, playerApiRef, sampler }: Props): React.JSX.Element
 
   if (!imported) return null
 
-  const selectedCrossingCts = selectedCrossingIndex !== null ? crossings[selectedCrossingIndex] : undefined
+  const selectedCrossing = selectedRawIndex !== null ? crossingsForDisplay.find((c) => c.rawIndex === selectedRawIndex) ?? null : null
+  const selectedCrossingCts = selectedCrossing?.cts
+  const selectedLap = selectedCrossing && !selectedCrossing.ignored ? laps[selectedCrossing.lapNumber - 1] : undefined
   const selectedFrameMs = selectedCrossingCts !== undefined ? frameDurationMsAt(selectedCrossingCts) : 0
-  const selectedAdjustmentMs = selectedCrossingIndex !== null ? crossingAdjustmentsMs[String(selectedCrossingIndex)] ?? 0 : 0
+  const selectedAdjustmentMs = selectedRawIndex !== null ? crossingAdjustmentsMs[String(selectedRawIndex)] ?? 0 : 0
   const selectedAdjustmentFrames = selectedFrameMs > 0 ? Math.round(selectedAdjustmentMs / selectedFrameMs) : 0
 
-  const pct = totalDurationMs ? Math.min(100, (currentTimeMs / totalDurationMs) * 100) : 0
-  const trimStartPct = totalDurationMs ? Math.min(100, (trimStartMs / totalDurationMs) * 100) : 0
-  const trimEndPct = totalDurationMs ? Math.min(100, (trimEndMs / totalDurationMs) * 100) : 100
+  const displayedTimeMs = dragPreviewMs ?? currentTimeMs
+  const pct = totalDurationMs ? Math.min(100, (displayedTimeMs / totalDurationMs) * 100) : 0
+  const displayedTrimStartMs = trimPreview?.trimStartMs ?? trimStartMs
+  const displayedTrimEndMs = trimPreview?.trimEndMs ?? trimEndMs
+  const trimStartPct = totalDurationMs ? Math.min(100, (displayedTrimStartMs / totalDurationMs) * 100) : 0
+  const trimEndPct = totalDurationMs ? Math.min(100, (displayedTrimEndMs / totalDurationMs) * 100) : 100
 
   return (
     <div className="timeline-wrapper">
@@ -345,7 +398,7 @@ function Timeline({ videoRef, playerApiRef, sampler }: Props): React.JSX.Element
       >
         ⏭
       </button>
-      <span className="timeline__time">{formatTime(currentTimeMs, true)}</span>
+      <span className="timeline__time">{formatTime(displayedTimeMs, true)}</span>
       <button
         className="timeline__fastest-lap"
         onClick={jumpToFastestLap}
@@ -358,6 +411,10 @@ function Timeline({ videoRef, playerApiRef, sampler }: Props): React.JSX.Element
       >
         🏁 Fastest lap
       </button>
+      <button className="timeline__fastest-lap" onClick={() => setShowLapResults((open) => !open)}
+        aria-expanded={showLapResults} aria-controls="lap-results-editor" disabled={!laps.length}>
+        Lap results{excludedNumbers.size > 0 ? ` (${excludedNumbers.size} excluded)` : ''}
+      </button>
       <div className="timeline__track" ref={trackRef} onMouseDown={handlePlayheadMouseDown}>
         <div className="timeline__fill" style={{ width: `${pct}%` }} />
         {trimStartPct > 0 && <div className="timeline__trim-mask timeline__trim-mask--start" style={{ width: `${trimStartPct}%` }} />}
@@ -368,25 +425,29 @@ function Timeline({ videoRef, playerApiRef, sampler }: Props): React.JSX.Element
           const clipPct = totalDurationMs ? (clip.startOffsetMs / totalDurationMs) * 100 : 0
           return <div key={clip.startOffsetMs} className="timeline__clip-marker" style={{ left: `${clipPct}%` }} />
         })}
-        {crossings.map((cts, i) => {
+        {laps.filter((lap) => lap.excluded).map((lap) => <div key={lap.key} className="timeline__excluded-lap"
+          style={{ left: `${lap.startCts / totalDurationMs * 100}%`, width: `${(lap.endCts - lap.startCts) / totalDurationMs * 100}%` }} />)}
+        {crossingsForDisplay.map(({ cts, rawIndex, ignored, lapNumber }) => {
           const lapPct = totalDurationMs ? (cts / totalDurationMs) * 100 : 0
-          const precedingLapTime = i > 0 ? lapTimes[i - 1] : null
-          const isAdjusted = (crossingAdjustmentsMs[String(i)] ?? 0) !== 0
+          const precedingLapTime = !ignored && lapNumber > 1 ? lapTimes[lapNumber - 2] : null
+          const isAdjusted = (crossingAdjustmentsMs[String(rawIndex)] ?? 0) !== 0
           return (
             <div
-              key={i}
-              className={`timeline__lap-marker${i === selectedCrossingIndex ? ' timeline__lap-marker--selected' : ''}${isAdjusted ? ' timeline__lap-marker--adjusted' : ''}`}
+              key={rawIndex}
+              className={`timeline__lap-marker${rawIndex === selectedRawIndex ? ' timeline__lap-marker--selected' : ''}${isAdjusted ? ' timeline__lap-marker--adjusted' : ''}${ignored ? ' timeline__lap-marker--ignored' : ''}${!ignored && excludedNumbers.has(lapNumber) ? ' timeline__lap-marker--excluded' : ''}`}
               style={{ left: `${lapPct}%` }}
               onMouseDown={(e) => {
                 e.preventDefault()
                 e.stopPropagation()
-                setSelectedCrossingIndex(i)
+                setSelectedRawIndex(rawIndex)
                 jumpToLapStart(cts)
               }}
               title={
-                (precedingLapTime !== null
-                  ? `Lap ${i + 1} start (Lap ${i} was ${formatTime(precedingLapTime, true)})`
-                  : `Lap ${i + 1} start`) + (isAdjusted ? ' -- manually adjusted, click to fine-tune' : ' -- click to fine-tune')
+                ignored
+                  ? 'Deleted crossing (false detection) -- click to restore'
+                  : (precedingLapTime !== null
+                      ? `Lap ${lapNumber} start (Lap ${lapNumber - 1} was ${formatTime(precedingLapTime, true)})`
+                      : `Lap ${lapNumber} start`) + (excludedNumbers.has(lapNumber) ? ' -- lap excluded from results' : '') + (isAdjusted ? ' -- manually adjusted, click to fine-tune' : ' -- click to fine-tune')
               }
             />
           )
@@ -396,58 +457,107 @@ function Timeline({ videoRef, playerApiRef, sampler }: Props): React.JSX.Element
           className="timeline__trim-handle timeline__trim-handle--start"
           style={{ left: `${trimStartPct}%` }}
           onMouseDown={handleTrimHandleMouseDown('trimStart')}
-          title={`Trim start: ${formatTime(trimStartMs, true)}`}
+          title={`Trim start: ${formatTime(displayedTrimStartMs, true)}`}
         />
         <div
           className="timeline__trim-handle timeline__trim-handle--end"
           style={{ left: `${trimEndPct}%` }}
           onMouseDown={handleTrimHandleMouseDown('trimEnd')}
-          title={`Trim end: ${formatTime(trimEndMs, true)}`}
+          title={`Trim end: ${formatTime(displayedTrimEndMs, true)}`}
         />
       </div>
       <span className="timeline__time timeline__time--dim">{formatTime(totalDurationMs, true)}</span>
     </div>
-    {selectedCrossingIndex !== null && selectedCrossingCts !== undefined && (
+    {showLapResults && <section id="lap-results-editor" className="timeline-lap-results" aria-label="Manual lap results">
+      <p>Uncheck a lap to exclude its result, or check it to restore it. Crossings and lap numbers stay in place.
+        GPS gaps still limit which times can be calculated.</p>
+      <div className="timeline-lap-results__list">
+        {laps.map((lap) => <div key={lap.key} className={`timeline-lap-results__row${lap.excluded ? ' timeline-lap-results__row--excluded' : ''}`}>
+          <button className="timeline-nudge__button" onClick={() => jumpToLapStart(lap.startCts)} title={`Jump to lap ${lap.lapNumber} start`}>Lap {lap.lapNumber}</button>
+          <span>{formatTime(lap.startCts, true)} – {formatTime(lap.endCts, true)}</span>
+          <span>{formatTime(lap.endCts - lap.startCts, true)}</span>
+          <label><input type="checkbox" checked={!lap.excluded} disabled={isExporting}
+            aria-label={`Count lap ${lap.lapNumber} result`} onChange={(e) => setLapExcluded(lap.key, !e.target.checked)} /> Count result</label>
+          <span>{lap.excluded ? 'Manually excluded' : lapTimes[lap.lapNumber - 1] === null ? 'GPS incomplete' : 'Counted'}</span>
+        </div>)}
+      </div>
+    </section>}
+    {selectedRawIndex !== null && selectedCrossing && selectedCrossingCts !== undefined && (
       <div className="timeline-nudge">
-        <span className="timeline-nudge__label">
-          Lap {selectedCrossingIndex + 1} start
-          {selectedAdjustmentFrames !== 0 && (
-            <span className="timeline-nudge__amount"> ({selectedAdjustmentFrames > 0 ? '+' : ''}{selectedAdjustmentFrames} frame{Math.abs(selectedAdjustmentFrames) === 1 ? '' : 's'})</span>
-          )}
-          {' -- crossing registered too early/late? Nudge it here.'}
-        </span>
-        <button
-          className="timeline-nudge__button"
-          onClick={() => {
-            nudgeCrossing(selectedCrossingIndex, -selectedFrameMs)
-            playerApiRef.current?.seekToGlobalMs(selectedCrossingCts - selectedFrameMs)
-          }}
-          title="1 frame earlier -- also seeks the video there so you can see the new crossing frame"
-        >
-          ◀ 1 frame
-        </button>
-        <button
-          className="timeline-nudge__button"
-          onClick={() => {
-            nudgeCrossing(selectedCrossingIndex, selectedFrameMs)
-            playerApiRef.current?.seekToGlobalMs(selectedCrossingCts + selectedFrameMs)
-          }}
-          title="1 frame later -- also seeks the video there so you can see the new crossing frame"
-        >
-          1 frame ▶
-        </button>
-        <button
-          className="timeline-nudge__button timeline-nudge__button--reset"
-          onClick={() => {
-            resetCrossingAdjustment(selectedCrossingIndex)
-            playerApiRef.current?.seekToGlobalMs(selectedCrossingCts - selectedAdjustmentMs)
-          }}
-          disabled={selectedAdjustmentFrames === 0}
-          title="Reset to the automatically detected position"
-        >
-          Reset
-        </button>
-        <button className="timeline-nudge__button timeline-nudge__button--close" onClick={() => setSelectedCrossingIndex(null)} title="Close">
+        {selectedCrossing.ignored ? (
+          <>
+            <span className="timeline-nudge__label">
+              This crossing was deleted as a false detection. Adjacent lap intervals are merged until it is restored.
+            </span>
+            <button
+              className="timeline-nudge__button"
+              onClick={() => restoreCrossing(selectedRawIndex)}
+              title="Restore this crossing"
+            >
+              Restore
+            </button>
+          </>
+        ) : (
+          <>
+            <span className="timeline-nudge__label">
+              Lap {selectedCrossing.lapNumber} start
+              {selectedAdjustmentFrames !== 0 && (
+                <span className="timeline-nudge__amount"> ({selectedAdjustmentFrames > 0 ? '+' : ''}{selectedAdjustmentFrames} frame{Math.abs(selectedAdjustmentFrames) === 1 ? '' : 's'})</span>
+              )}
+              {' -- crossing registered too early/late? Nudge it here.'}
+            </span>
+            <button
+              className="timeline-nudge__button"
+              onClick={() => {
+                nudgeCrossing(selectedRawIndex, -selectedFrameMs)
+                playerApiRef.current?.seekToGlobalMs(selectedCrossingCts - selectedFrameMs)
+              }}
+              title="1 frame earlier -- also seeks the video there so you can see the new crossing frame"
+            >
+              ◀ 1 frame
+            </button>
+            <button
+              className="timeline-nudge__button"
+              onClick={() => {
+                nudgeCrossing(selectedRawIndex, selectedFrameMs)
+                playerApiRef.current?.seekToGlobalMs(selectedCrossingCts + selectedFrameMs)
+              }}
+              title="1 frame later -- also seeks the video there so you can see the new crossing frame"
+            >
+              1 frame ▶
+            </button>
+            <button
+              className="timeline-nudge__button timeline-nudge__button--reset"
+              onClick={() => {
+                resetCrossingAdjustment(selectedRawIndex)
+                playerApiRef.current?.seekToGlobalMs(selectedCrossingCts - selectedAdjustmentMs)
+              }}
+              disabled={selectedAdjustmentFrames === 0}
+              title="Reset to the automatically detected position"
+            >
+              Reset
+            </button>
+            <button
+              className="timeline-nudge__button"
+              disabled={!selectedLap || isExporting}
+              onClick={() => selectedLap && setLapExcluded(selectedLap.key, !selectedLap.excluded)}
+              title="Keep this lap and its crossings, but choose whether its result counts. A closing crossing is required."
+            >
+              {selectedLap?.excluded ? `Restore lap ${selectedCrossing.lapNumber} result` : `Exclude lap ${selectedCrossing.lapNumber} result`}
+            </button>
+            <button
+              className="timeline-nudge__button timeline-nudge__button--delete"
+              onClick={() => {
+                ignoreCrossing(selectedRawIndex)
+                setSelectedRawIndex(null)
+              }}
+              title="Remove a false crossing and merge its adjacent intervals. To keep a real lap, use Exclude result instead."
+            >
+              Delete crossing
+            </button>
+          </>
+        )}
+        <button className="timeline-nudge__button timeline-nudge__button--close" onClick={() => setSelectedRawIndex(null)} title="Close">
           ×
         </button>
       </div>

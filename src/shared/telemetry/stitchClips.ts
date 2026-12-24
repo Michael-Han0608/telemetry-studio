@@ -39,14 +39,22 @@ export function stitchClipTelemetry(clips: ClipTelemetryInput[]): TelemetryData 
   let offsetMs = 0
   for (const clip of clips) {
     for (const sample of clip.telemetry.samples) {
-      samples.push({ ...sample, cts: sample.cts + offsetMs })
+      const cts = sample.cts + offsetMs
+      // GPS packet timing can extend a few milliseconds beyond a chapter's video duration.
+      // Do not introduce backwards/duplicate timestamps at the following chapter boundary.
+      if (!samples.length || cts > samples[samples.length - 1].cts) samples.push({ ...sample, cts })
     }
     offsetMs += clip.durationMs
   }
 
+  // A clip with no usable GPS of its own (see normalize.ts's normalizeGpsTelemetry) reports a
+  // placeholder deviceName/gpsStream -- prefer whichever clip actually has real GPS for this
+  // session-wide metadata instead of blindly trusting clips[0].
+  const metadataSource = clips.find((c) => c.telemetry.samples.length > 0) ?? clips[0]
+
   return {
-    deviceName: clips[0].telemetry.deviceName,
-    gpsStream: clips[0].telemetry.gpsStream,
+    deviceName: metadataSource.telemetry.deviceName,
+    gpsStream: metadataSource.telemetry.gpsStream,
     samples,
     videoDurationMs: offsetMs,
     accel: stitchImuSamples(clips, (t) => t.accel),

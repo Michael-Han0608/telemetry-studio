@@ -9,15 +9,16 @@ import type { ElevationProfilePoint, GForceHistoryPoint, GForceReading, RollAngl
 import type { AccelRunState } from '../telemetry/accelRuns'
 import { FORMULA1_FONT_ID } from './fonts'
 import type { WidgetInstance } from '../types'
-import type { Canvas2DLike, CanvasImageLike, Rect } from './canvas2d'
+import type { Canvas2DLike, CanvasImageLike, StaticWidgetLayer, Rect } from './canvas2d'
 import { drawGpsWidget } from './drawGpsWidget'
+import { prepareGpsTrackView, type GpsTrackView } from './gpsTrackView'
 import { drawSpeedometerAnalog, drawSpeedometerDigital } from './drawSpeedometer'
 import { drawTimer } from './drawTimer'
 import { drawSectorTimer } from './drawSectorTimer'
 import { drawDeltaTime } from './drawDeltaTime'
 import { drawPredictiveLapTimer } from './drawPredictiveLapTimer'
 import { drawApexSpeedCallout } from './drawApexSpeedCallout'
-import { drawSpeedDistanceGraph } from './drawSpeedDistanceGraph'
+import { drawSpeedDistanceGraph, type SpeedDistanceGraphCache } from './drawSpeedDistanceGraph'
 import { drawGForceDiagram } from './drawGForceDiagram'
 import { drawRollAngle } from './drawRollAngle'
 import { drawSessionSummary, type SessionSummaryData } from './drawSessionSummary'
@@ -61,6 +62,9 @@ export interface WidgetDrawContext {
    *  buildColoredGpsTrackCache. Pre-rendered by the caller once and reused across frames instead of
    *  re-stroking every track segment on every single frame. */
   coloredTrackImage?: CanvasImageLike | null
+  /** GPS geometry prepared for this widget's trim range. coloredTrackImage, when provided,
+   *  must be built against this same view. Preview memoizes it; export prepares it once. */
+  preparedGpsTrack?: GpsTrackView
   /** Only relevant for a 'gpsTrack' widget with style.showGhost -- see DeltaState.ghostCts /
    *  drawGpsWidget's own doc comment for why this is resolved at the baseline lap's matching
    *  elapsed time, not distance. Resolved by the caller via sampler.positionAt(deltaState.ghostCts). */
@@ -72,6 +76,9 @@ export interface WidgetDrawContext {
    *  once (don't depend on cts); the current-lap trace is resolved fresh every frame. */
   lapSpeedTraces?: LapSpeedTrace[]
   currentLapSpeedTrace?: LapSpeedTrace | null
+  speedDistanceGraphCache?: SpeedDistanceGraphCache
+  /** Static widget layers pre-rendered once by the export renderer and composited before dynamic data. */
+  staticWidgetLayers?: ReadonlyMap<string, StaticWidgetLayer>
   /** Only relevant for 'gForceDiagram'/'rollAngle' widgets -- resolved per widget instance (each has
    *  its own smoothing/manual-axis-override style), not shared globally. */
   gForceReading?: GForceReading
@@ -80,8 +87,13 @@ export interface WidgetDrawContext {
   hasImuData?: boolean
   /** Only relevant for a 'sessionSummary' widget. */
   sessionSummaryData?: SessionSummaryData
+  /** Absolute cts (same space as `cts`) at which the trimmed session starts -- only relevant for a
+   *  'sessionSummary' widget (its total-duration figure) and a 'gpsTrack' widget with
+   *  style.trimAware (crops the drawn track shape/bounds to [trimStartMs, sessionEndMs]). */
+  trimStartMs?: number
   /** Only relevant for a 'sessionSummary' widget -- absolute cts (same space as `cts`) at which the
-   *  trimmed session ends; style.showLastSeconds counts back from here. */
+   *  trimmed session ends; style.showLastSeconds counts back from here. Also doubles as the trim-end
+   *  bound for a 'gpsTrack' widget with style.trimAware, see trimStartMs above. */
   sessionEndMs?: number
   /** Only relevant for an 'elevation' widget -- current reading resolved per widget instance (its
    *  own smoothing style), the profile is the whole-session static shape shared globally (doesn't
@@ -115,29 +127,59 @@ function renderWidgetContent(ctx: Canvas2DLike, widget: WidgetInstance, rect: Re
   const fontFamily = resolveEffectiveFontFamily(widget, data)
   const hasGpsPosition = data.hasGpsPosition !== false
   switch (widget.type) {
-    case 'gpsTrack':
+    case 'gpsTrack': {
+      // trimAware crops the drawn shape/bounds (and the dot's visibility) to just the project's
+      // trim range -- lets a bad-GPS stretch outside the trim (e.g. parked under a roof) be
+      // excluded from the map without needing the GPS filter itself to catch it. Falls back to the
+      // untrimmed shape if the caller didn't supply a trim range.
+      const trimAware = widget.style.trimAware && data.trimStartMs !== undefined && data.sessionEndMs !== undefined
+      const sourceTrack: GpsTrackView = {
+        trackPoints: data.trackPoints,
+        bounds: data.bounds,
+        trackSpeeds: data.trackSpeeds ?? [],
+        trackCts: data.trackCts ?? []
+      }
+      const track = data.preparedGpsTrack ??
+        (trimAware ? prepareGpsTrackView(sourceTrack, data.trimStartMs, data.sessionEndMs) : sourceTrack)
+      // A caller-supplied cache matches its prepared geometry. Legacy callers can still draw
+      // correctly without preparation, but their old untrimmed cache must be dropped after a crop.
+      const coloredTrackImage = data.preparedGpsTrack || track === sourceTrack ? data.coloredTrackImage : null
+      const showDot = hasGpsPosition && (!trimAware || (data.cts >= data.trimStartMs! && data.cts <= data.sessionEndMs!))
       drawGpsWidget(ctx, {
         rect,
         style: widget.style,
-        trackPoints: data.trackPoints,
-        bounds: data.bounds,
+        trackPoints: track.trackPoints,
+        bounds: track.bounds,
         dotPosition: data.dotPosition,
-        showDot: hasGpsPosition,
-        trackSpeeds: data.trackSpeeds,
-        trackCts: data.trackCts,
+        showDot,
+        trackSpeeds: track.trackSpeeds,
+        trackCts: track.trackCts,
         speedBounds: data.speedBounds,
-        coloredTrackImage: data.coloredTrackImage,
+        coloredTrackImage,
         ghostPosition: data.ghostPosition,
         apexPositions: data.apexPositions
       })
       return
+    }
     case 'speedometerAnalog':
       if (!hasGpsPosition) return
-      drawSpeedometerAnalog(ctx, { rect, style: widget.style, speedMps: data.speedMps, fontFamily })
+      drawSpeedometerAnalog(ctx, {
+        rect,
+        style: widget.style,
+        speedMps: data.speedMps,
+        fontFamily,
+        staticLayer: data.staticWidgetLayers?.get(widget.id) ?? null
+      })
       return
     case 'speedometerDigital':
       if (!hasGpsPosition) return
-      drawSpeedometerDigital(ctx, { rect, style: widget.style, speedMps: data.speedMps, fontFamily })
+      drawSpeedometerDigital(ctx, {
+        rect,
+        style: widget.style,
+        speedMps: data.speedMps,
+        fontFamily,
+        staticLayer: data.staticWidgetLayers?.get(widget.id) ?? null
+      })
       return
     case 'timer':
       drawTimer(ctx, {
@@ -151,7 +193,7 @@ function renderWidgetContent(ctx: Canvas2DLike, widget: WidgetInstance, rect: Re
       })
       return
     case 'sectorTimer':
-      drawSectorTimer(ctx, { rect, style: widget.style, sectorState: data.sectorState ?? null, fontFamily })
+      drawSectorTimer(ctx, { rect, style: widget.style, sectorState: data.sectorState ?? null, fontFamily, headerImage: data.headerImage })
       return
     case 'deltaTime':
       drawDeltaTime(ctx, { rect, style: widget.style, deltaState: data.deltaState ?? null, fontFamily })
@@ -164,6 +206,7 @@ function renderWidgetContent(ctx: Canvas2DLike, widget: WidgetInstance, rect: Re
       return
     case 'speedDistanceGraph':
       drawSpeedDistanceGraph(ctx, {
+        cache: data.speedDistanceGraphCache,
         rect,
         style: widget.style,
         lapTraces: data.lapSpeedTraces ?? [],
@@ -179,7 +222,8 @@ function renderWidgetContent(ctx: Canvas2DLike, widget: WidgetInstance, rect: Re
         history: data.gForceHistory ?? [],
         cts: data.cts,
         hasImuData: data.hasImuData ?? false,
-        fontFamily
+        fontFamily,
+        staticLayer: data.staticWidgetLayers?.get(widget.id) ?? null
       })
       return
     case 'rollAngle':

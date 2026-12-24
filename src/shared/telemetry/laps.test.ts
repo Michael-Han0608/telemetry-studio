@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { TelemetrySample } from '../types'
-import { detectLapCrossings, fastestLapRange, getLapStateAt, lapTimesFromCrossings, nearestLatLon } from './laps'
+import { detectLapCrossings, detectLapCrossingsDetailed, fastestLapRange, getLapStateAt, lapTimesFromCrossings, nearestLatLon } from './laps'
 // Numbering convention under test: the first crossing (e.g. the moment the user scrubs to the
 // line and marks it) starts Lap 1 immediately -- there's no separate untimed "Lap 0/out-lap"
 // segment before it, so setting the start/finish never appears to "jump to Lap 2" right away.
@@ -46,13 +46,14 @@ describe('detectLapCrossings', () => {
 
   it('requires minLapMs between crossings to avoid double-counting a slow wobble near the line', () => {
     const samples = [
-      makeSample(0, { lat: 51.51, lon: -0.1 }), // far (boundary sample, excluded from detection anyway)
+      makeSample(0, { lat: 51.5002, lon: -0.1 }), // 22m away
       makeSample(1000, { lat: 51.5, lon: -0.1 }), // at s/f: local min #1
-      makeSample(2000, { lat: 51.5005, lon: -0.1 }), // pulls away momentarily
+      makeSample(2000, { lat: 51.5002, lon: -0.1 }), // pulls away momentarily
       makeSample(3000, { lat: 51.5, lon: -0.1 }), // back at s/f: local min #2, too soon after #1 -> suppressed
-      makeSample(5000, { lat: 51.51, lon: -0.1 }), // far
+      makeSample(5000, { lat: 51.5002, lon: -0.1 }), // outside the detection radius
+      makeSample(29000, { lat: 51.5002, lon: -0.1 }), // signal has returned before the next pass
       makeSample(30000, { lat: 51.5, lon: -0.1 }), // at s/f: local min #3, well after #1 -> registers
-      makeSample(35000, { lat: 51.51, lon: -0.1 }) // far (padding so 30000 isn't a boundary sample)
+      makeSample(31000, { lat: 51.5002, lon: -0.1 }) // padding after the pass
     ]
     const crossings = detectLapCrossings(samples, startFinish, 20, 10000)
     expect(crossings).toEqual([1000, 30000])
@@ -101,6 +102,54 @@ describe('detectLapCrossings', () => {
       const withoutParam = detectLapCrossings(samples, startFinish, 15, 5000)
       expect(withEmpty).toEqual(withoutParam)
     })
+  })
+
+  describe('manually deleting a false lap (ignoredCrossings)', () => {
+    it('excludes a deleted crossing from the returned list, keeping the others', () => {
+      const samples = makeLoopedSamples(4, 30000, 200)
+      const raw = detectLapCrossings(samples, startFinish, 15, 5000)
+      const withDeletion = detectLapCrossings(samples, startFinish, 15, 5000, {}, { '1': true })
+      expect(withDeletion).toEqual([raw[0], raw[2], raw[3]])
+    })
+
+    it('deleting a crossing does not renumber the raw index of any other crossing', () => {
+      // Deleting crossing 1 must not shift crossing 2's own identity to "1" -- a later nudge/delete
+      // keyed by rawIndex 2 should keep targeting what was originally crossing 2.
+      const samples = makeLoopedSamples(4, 30000, 200)
+      const raw = detectLapCrossings(samples, startFinish, 15, 5000)
+      const result = detectLapCrossings(samples, startFinish, 15, 5000, { '2': 100 }, { '1': true })
+      expect(result).toEqual([raw[0], raw[2] + 100, raw[3]])
+    })
+
+    it('an empty ignoredCrossings object is a no-op', () => {
+      const samples = makeLoopedSamples(4, 30000, 200)
+      const withEmpty = detectLapCrossings(samples, startFinish, 15, 5000, {}, {})
+      const withoutParam = detectLapCrossings(samples, startFinish, 15, 5000)
+      expect(withEmpty).toEqual(withoutParam)
+    })
+  })
+})
+
+describe('detectLapCrossingsDetailed', () => {
+  const startFinish = { lat: 51.5, lon: -0.1 }
+
+  it('reports every detected crossing with its stable rawIndex and ignored flag', () => {
+    const samples = makeLoopedSamples(3, 30000, 200)
+    const detailed = detectLapCrossingsDetailed(samples, startFinish, 15, 5000, {}, { '1': true })
+    expect(detailed.map((c) => c.rawIndex)).toEqual([0, 1, 2])
+    expect(detailed.map((c) => c.ignored)).toEqual([false, true, false])
+  })
+
+  it('filtering out ignored entries and mapping to cts matches plain detectLapCrossings', () => {
+    const samples = makeLoopedSamples(3, 30000, 200)
+    const ignored = { '1': true }
+    const detailed = detectLapCrossingsDetailed(samples, startFinish, 15, 5000, {}, ignored)
+    const plain = detectLapCrossings(samples, startFinish, 15, 5000, {}, ignored)
+    expect(
+      detailed
+        .filter((c) => !c.ignored)
+        .map((c) => c.cts)
+    ).toEqual(plain)
   })
 })
 
@@ -208,8 +257,8 @@ describe('getLapStateAt', () => {
 
 describe('nearestLatLon', () => {
   it('returns the lat/lon of the nearest sample to the given time', () => {
-    const samples = [makeSample(0, { lat: 1, lon: 1 }), makeSample(1000, { lat: 2, lon: 2 }), makeSample(2000, { lat: 3, lon: 3 })]
-    expect(nearestLatLon(samples, 900)).toEqual({ lat: 2, lon: 2 })
+    const samples = [makeSample(0, { lat: 1, lon: 1 }), makeSample(1000, { lat: 1.0001, lon: 1 }), makeSample(2000, { lat: 1.0002, lon: 1 })]
+    expect(nearestLatLon(samples, 900)).toEqual({ lat: 1.0001, lon: 1 })
   })
 
   it('returns null for an empty sample list', () => {

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { FORMULA1_FONT_ID } from '../render/fonts'
+import { DEFAULT_THRESHOLD_METERS } from '../telemetry/laps'
 
 const transformFields = {
   x: z.number(),
@@ -39,7 +40,8 @@ const gpsStyleSchema = z.object({
   showApexMarkers: z.boolean().default(false),
   apexMarkerColor: z.string().default('#ffd60a'),
   apexMinDropMps: z.number().default(8),
-  apexMinGapMs: z.number().default(1500)
+  apexMinGapMs: z.number().default(1500),
+  trimAware: z.boolean().default(true)
 })
 
 const speedometerStyleSchema = z.object({
@@ -64,9 +66,18 @@ const latLonSchema = z.object({
   lon: z.number()
 })
 
+const sectorTimingSchema = z.object({
+  s1: z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180) }).nullable(),
+  s2: z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180) }).nullable()
+}).default({ s1: null, s2: null })
+
 // .default({}) -- added after the project file format shipped, so an already-saved project (no
 // manual crossing corrections at all) still parses.
 const crossingAdjustmentsSchema = z.record(z.string(), z.number()).default({})
+
+// .default({}) -- same reasoning as crossingAdjustmentsSchema above; an already-saved project has
+// no manually-deleted crossings.
+const ignoredCrossingsSchema = z.record(z.string(), z.boolean()).default({})
 
 const timerStyleSchema = z.object({
   color: z.string(),
@@ -92,6 +103,15 @@ const timerStyleSchema = z.object({
 })
 
 const sectorTimerStyleSchema = z.object({
+  layout: z.enum(['classic', 'broadcast']).default('classic'),
+  driverName: z.string().max(60).default('DRIVER'),
+  positionLabel: z.string().max(8).default('-'),
+  tyre: z.enum(['S', 'M', 'H', 'I', 'W', '']).default(''),
+  teamLabel: z.string().max(8).default(''),
+  accentColor: z.string().default('#3671c6'),
+  headerImageDataUrl: z.string().nullable().default(null),
+  sectorHoldSeconds: z.number().min(0).max(60).default(5),
+  lapHoldSeconds: z.number().min(0).max(60).default(3),
   color: z.string(),
   labelColor: z.string(),
   textOutlineWidth: z.number(),
@@ -512,12 +532,24 @@ export const projectFileSchema = z.object({
   clips: z.array(clipInfoSchema),
   /** Filename of the sibling telemetry cache JSON, relative to the project file's own directory. */
   telemetryCacheFile: z.string(),
+  /** Legacy caches are filtered during load; new caches preserve the output of import/migration. */
+  gpsTrackFilterVersion: z.number().int().nonnegative().optional(),
   widgets: z.array(widgetSchema),
   /** One start/finish line shared by every widget that needs lap/sector detection. */
   startFinish: latLonSchema.nullable(),
+  sectorTiming: sectorTimingSchema,
+  excludedLaps: z.record(z.string(), z.boolean()).default({}),
+  // .default(...) -- added after the project file format shipped, so an already-saved project (which
+  // always used the hardcoded default) still parses and keeps behaving exactly as it did before.
+  startFinishRadiusM: z.number().default(DEFAULT_THRESHOLD_METERS),
   /** Manual per-crossing time corrections for the startFinish point above -- see
    *  shared/types.ts's CrossingAdjustments. */
   crossingAdjustmentsMs: crossingAdjustmentsSchema,
+  /** Raw crossing times anchor index-based corrections when GPS cleanup changes detection. */
+  crossingReferenceTimes: z.array(z.number()).optional(),
+  /** Crossings manually deleted (a false lap detection) for the startFinish point above -- see
+   *  shared/types.ts's CrossingIgnoreSet. */
+  ignoredCrossings: ignoredCrossingsSchema,
   /** Whole-sequence trim, global ms spanning all clips. */
   trimStartMs: z.number(),
   trimEndMs: z.number(),
@@ -572,7 +604,11 @@ export function parseProjectFile(raw: unknown): ProjectFile {
       ...rest,
       version: 2,
       clips: [{ video: { ...sourceVideo, hasAudio: true, lrvPath: null }, startOffsetMs: 0 }],
+      startFinishRadiusM: DEFAULT_THRESHOLD_METERS,
+      sectorTiming: { s1: null, s2: null },
+      excludedLaps: {},
       crossingAdjustmentsMs: {},
+      ignoredCrossings: {},
       trimStartMs: 0,
       trimEndMs: sourceVideo.durationMs,
       defaultFontFamily: FORMULA1_FONT_ID
