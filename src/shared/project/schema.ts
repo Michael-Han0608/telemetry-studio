@@ -532,6 +532,7 @@ export const projectFileSchema = z.object({
   clips: z.array(clipInfoSchema),
   /** Filename of the sibling telemetry cache JSON, relative to the project file's own directory. */
   telemetryCacheFile: z.string(),
+  telemetryDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   /** Legacy caches are filtered during load; new caches preserve the output of import/migration. */
   gpsTrackFilterVersion: z.number().int().nonnegative().optional(),
   widgets: z.array(widgetSchema),

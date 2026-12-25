@@ -2,7 +2,7 @@ import { ipcMain, dialog, BrowserWindow, app, type OpenDialogOptions } from 'ele
 import { ensurePreviewProxy } from '../video/previewProxy'
 import { probeAndParseClip, buildImportResult, sliceClipTelemetry, type ProbedClip } from '../video/clipImport'
 import { orderAndValidateGoProClipPaths } from '../video/goproClipOrder'
-import { loadProjectFromFile, saveProjectToFile } from '../project/persistence'
+import { loadWithRecovery, saveProjectToFile } from '../project/persistence'
 import { listLayoutPresets, saveLayoutPreset, deleteLayoutPreset, defaultLayoutPresetsFilePath } from '../project/layoutPresets'
 import { autosaveProjectPath, hasAutosave, clearAutosave } from '../project/autosave'
 import { listRecentProjects, addRecentProject, removeRecentProject, defaultRecentProjectsFilePath } from '../project/recentProjects'
@@ -24,6 +24,19 @@ const EXPORT_CRF = 18
 // isExporting), so a single module-level controller is enough to correlate a `export:cancel` call
 // with whichever export is currently in flight -- no id/correlation scheme needed.
 let currentExportController: AbortController | null = null
+
+function loadProjectFromFile(path: string): Promise<ProjectPayload> {
+  return loadWithRecovery(path, async () => {
+    const { response } = await dialog.showMessageBox({
+      type: 'warning',
+      message: 'This save cannot be read. Open the previous complete save?',
+      detail: path,
+      buttons: ['Open previous save', 'Cancel'],
+      defaultId: 0, cancelId: 1
+    })
+    return response === 0
+  })
+}
 
 export function registerIpcHandlers(): void {
   ipcMain.handle('video:pick', async (): Promise<string[]> => {

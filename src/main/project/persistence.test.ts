@@ -1,14 +1,21 @@
 import { mkdtempSync, readFileSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { afterEach, describe, expect, it } from 'vitest'
-import { loadProjectFromFile, saveProjectToFile } from './persistence'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import * as fs from 'fs/promises'
+import { clearAutosave } from './autosave'
+import { loadWithRecovery, loadProjectFromFile, saveProjectToFile } from './persistence'
 import { createWidget } from '../../shared/widgets/defaults'
 import { FORMULA1_FONT_ID } from '../../shared/render/fonts'
 import { createTelemetrySampler } from '../../shared/telemetry/sampleAt'
 import { detectLapTiming } from '../../shared/telemetry/laps'
 import { stitchClipTelemetry } from '../../shared/telemetry/stitchClips'
 import type { ClipInfo, ImportResult, ProjectPayload, TelemetrySample, VideoMeta } from '../../shared/types'
+
+vi.mock('fs/promises', async (load) => {
+  const real = await load<typeof import('fs/promises')>()
+  return { ...real, rename: vi.fn(real.rename), writeFile: vi.fn(real.writeFile) }
+})
 
 function makeVideoMeta(path: string, overrides: Partial<VideoMeta> = {}): VideoMeta {
   return {
@@ -183,7 +190,7 @@ describe('project persistence', () => {
       delete project.gpsTrackFilterVersion
       writeFileSync(projectPath, JSON.stringify(project))
     }
-    const cacheBefore = readFileSync(`${projectPath}.telemetry.json`, 'utf8')
+    const cacheBefore = readFileSync(join(dir, JSON.parse(readFileSync(projectPath, 'utf8')).telemetryCacheFile), 'utf8')
     const projectBefore = readFileSync(projectPath, 'utf8')
 
     const loaded = await loadProjectFromFile(projectPath)
@@ -192,7 +199,7 @@ describe('project persistence', () => {
     const loadedSampler = createTelemetrySampler(loaded.imported.telemetry)
     expect(loadedSampler.hasPositionAt(60000)).toBe(true)
     expect(loadedSampler.sessionStatsAt(0, 720000)).toEqual(originalSampler.sessionStatsAt(0, 720000))
-    expect(readFileSync(`${projectPath}.telemetry.json`, 'utf8')).toBe(cacheBefore)
+    expect(readFileSync(join(dir, JSON.parse(readFileSync(projectPath, 'utf8')).telemetryCacheFile), 'utf8')).toBe(cacheBefore)
     expect(readFileSync(projectPath, 'utf8')).toBe(projectBefore)
 
     const updatedPath = join(dir, 'resaved.gpo')
@@ -471,7 +478,7 @@ describe('project persistence', () => {
     delete legacy.crossingReferenceTimes
     delete legacy.gpsTrackFilterVersion
     writeFileSync(projectPath, JSON.stringify(legacy))
-    const cachePath = `${projectPath}.telemetry.json`
+    const cachePath = join(dir, JSON.parse(readFileSync(projectPath, 'utf8')).telemetryCacheFile)
     const cacheBefore = readFileSync(cachePath, 'utf8')
     const projectBefore = readFileSync(projectPath, 'utf8')
 
@@ -488,5 +495,58 @@ describe('project persistence', () => {
     expect(reopened.imported.telemetry).toEqual(loaded.imported.telemetry)
     expect(reopened.crossingAdjustmentsMs).toEqual(loaded.crossingAdjustmentsMs)
     expect(reopened.ignoredCrossings).toEqual(loaded.ignoredCrossings)
+  })
+})
+
+describe('snapshot publication', () => {
+  afterEach(() => { vi.clearAllMocks() })
+
+  it.each(['cache', 'manifest', 'rename'])('keeps the previous pair after a failed %s write', async (stage) => {
+    const dir = mkdtempSync(join(tmpdir(), 'snapshot-'))
+    const path = join(dir, 'a.gpo')
+    const a = makePayload(dir)
+    await saveProjectToFile(path, a)
+    const b = makePayload(dir, 2)
+    b.imported.telemetry.deviceName = 'changed'
+    const fail = Object.assign(new Error('full'), { code: 'ENOSPC' })
+    const real = await vi.importActual<typeof import('fs/promises')>('fs/promises')
+    if (stage === 'rename') {
+      vi.mocked(fs.rename).mockImplementationOnce(real.rename).mockRejectedValueOnce(fail)
+    } else {
+      const write = vi.mocked(fs.writeFile)
+      if (stage === 'manifest') write.mockImplementationOnce(real.writeFile).mockImplementationOnce(real.writeFile)
+      write.mockRejectedValueOnce(fail)
+    }
+    await expect(saveProjectToFile(path, b)).rejects.toThrow('full')
+    expect((await loadProjectFromFile(path)).imported).toEqual(a.imported)
+    expect((await fs.readdir(dir)).filter(p => p.endsWith('.tmp') || p.endsWith('.telemetry.json'))).toHaveLength(1)
+    await saveProjectToFile(path, b)
+    expect((await loadProjectFromFile(path)).imported).toEqual(b.imported)
+  })
+
+  it('serializes autosaves, detects mixed data, recovers on consent and clears only its own generations', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'snapshot-'))
+    const path = join(dir, 'autosave.gpo')
+    const saves = ['a', 'b', 'c'].map(name => {
+      const value = makePayload(dir)
+      value.imported.telemetry.deviceName = name
+      return saveProjectToFile(path, value)
+    })
+    await Promise.all(saves)
+    expect((await fs.readdir(dir)).filter(p => p.endsWith('.telemetry.json'))).toHaveLength(2)
+    expect((await loadProjectFromFile(path)).imported.telemetry.deviceName).toBe('c')
+    const cache = JSON.parse(readFileSync(path, 'utf8')).telemetryCacheFile
+    writeFileSync(join(dir, cache), JSON.stringify(makePayload(dir).imported.telemetry))
+    await expect(loadWithRecovery(path, async () => false)).rejects.toThrow('does not match')
+    const recovered = await loadWithRecovery(path, async () => true)
+    expect(recovered.imported.telemetry.deviceName).toBe('b')
+    await saveProjectToFile(path, recovered)
+    writeFileSync(path, '{')
+    expect((await loadWithRecovery(path, async () => true)).imported.telemetry.deviceName).toBe('b')
+    const other = join(dir, 'user.telemetry.json')
+    writeFileSync(other, 'keep')
+    await clearAutosave(path)
+    expect(readFileSync(other, 'utf8')).toBe('keep')
+    expect((await fs.readdir(dir)).some(f => f.endsWith('.previous'))).toBe(false)
   })
 })

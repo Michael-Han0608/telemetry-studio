@@ -1,6 +1,7 @@
-import { readFile, writeFile } from 'fs/promises'
+import { readFile } from 'fs/promises'
+import { backupPath, digest, queueProject, readTelemetry, saveSnapshot } from './snapshots'
 import { existsSync } from 'fs'
-import { basename, dirname, join } from 'path'
+import { basename } from 'path'
 import { v4 as uuidv4 } from 'uuid'
 import { parseProjectFile, telemetryDataSchema, type ProjectFile } from '../../shared/project/schema'
 import type { ProjectPayload, WidgetInstance } from '../../shared/types'
@@ -9,16 +10,19 @@ import { filterGpsTrack, GPS_TRACK_FILTER_VERSION } from '../../shared/telemetry
 import { detectLapCrossings, legacyLapCrossingsForMigration } from '../../shared/telemetry/laps'
 
 export async function saveProjectToFile(projectPath: string, payload: ProjectPayload): Promise<void> {
-  const telemetryFileName = `${basename(projectPath)}.telemetry.json`
-  const telemetryPath = join(dirname(projectPath), telemetryFileName)
+  return queueProject(projectPath, () => saveProject(projectPath, payload))
+}
 
-  await writeFile(telemetryPath, JSON.stringify(payload.imported.telemetry))
-
+async function saveProject(projectPath: string, payload: ProjectPayload): Promise<void> {
+  const id = uuidv4()
+  const raw = JSON.stringify(payload.imported.telemetry)
+  telemetryDataSchema.parse(JSON.parse(raw))
   const project: ProjectFile = {
     version: 2,
-    id: uuidv4(),
+    id,
     clips: payload.imported.clips,
-    telemetryCacheFile: telemetryFileName,
+    telemetryCacheFile: basename(projectPath) + '.' + id + '.telemetry.json',
+    telemetryDigest: digest(raw),
     gpsTrackFilterVersion: GPS_TRACK_FILTER_VERSION,
     widgets: payload.widgets as ProjectFile['widgets'],
     startFinish: payload.startFinish,
@@ -34,10 +38,26 @@ export async function saveProjectToFile(projectPath: string, payload: ProjectPay
     defaultFontFamily: payload.defaultFontFamily
   }
 
-  await writeFile(projectPath, JSON.stringify(project, null, 2))
+  parseProjectFile(JSON.parse(JSON.stringify(project)))
+  await saveSnapshot(projectPath, project, raw)
 }
 
 export async function loadProjectFromFile(projectPath: string): Promise<ProjectPayload> {
+  return queueProject(projectPath, () => openProject(projectPath))
+}
+
+export async function loadWithRecovery(path: string, confirm: () => Promise<boolean>): Promise<ProjectPayload> {
+  return queueProject(path, async () => {
+    try { return await openProject(path) }
+    catch (error) {
+      const backup = await openProject(backupPath(path)).catch(() => null)
+      if (backup && await confirm()) return backup
+      throw error
+    }
+  })
+}
+
+async function openProject(projectPath: string): Promise<ProjectPayload> {
   const rawProject = JSON.parse(await readFile(projectPath, 'utf-8'))
   const project = parseProjectFile(rawProject)
 
@@ -57,8 +77,7 @@ export async function loadProjectFromFile(projectPath: string): Promise<ProjectP
     throw new Error(`Source video not found: ${missingClip.video.path}`)
   }
 
-  const telemetryPath = join(dirname(projectPath), project.telemetryCacheFile)
-  const rawTelemetry = JSON.parse(await readFile(telemetryPath, 'utf-8'))
+  const rawTelemetry = JSON.parse(await readTelemetry(projectPath, project))
   const telemetry = telemetryDataSchema.parse(rawTelemetry)
   const originalCrossings = project.crossingReferenceTimes ?? (project.startFinish
     ? legacyLapCrossingsForMigration(telemetry.samples, project.startFinish, project.startFinishRadiusM) : [])

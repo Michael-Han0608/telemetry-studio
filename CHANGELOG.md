@@ -2,6 +2,12 @@
 
 All notable changes to Telemetry Studio are documented here.
 
+## [0.2.1] - 2026-12-25
+
+### Fixed
+- Use GPS motion to resolve the IMU axes and reject stationary finish-line crossings.
+- Save a verified telemetry snapshot before replacing the project. Keep the previous complete save available for recovery, including autosaves.
+
 ## [0.2.0] - 2026-11-01
 
 ### Changed

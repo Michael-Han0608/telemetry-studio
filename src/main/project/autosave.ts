@@ -1,7 +1,7 @@
 import { existsSync } from 'fs'
-import { unlink } from 'fs/promises'
+import { backupPath, removeAutosave } from './snapshots'
 import { app } from 'electron'
-import { join, dirname, basename } from 'path'
+import { join } from 'path'
 
 const AUTOSAVE_FILE_NAME = 'autosave.gpo'
 
@@ -15,12 +15,9 @@ export function autosaveProjectPath(): string {
 }
 
 export function hasAutosave(filePath: string): boolean {
-  return existsSync(filePath)
+  return existsSync(filePath) || existsSync(backupPath(filePath))
 }
 
 export async function clearAutosave(filePath: string): Promise<void> {
-  // Matches saveProjectToFile's own `${basename(projectPath)}.telemetry.json` sibling-file
-  // convention, written to the same directory as the project file itself.
-  const telemetryPath = join(dirname(filePath), `${basename(filePath)}.telemetry.json`)
-  await Promise.all([unlink(filePath).catch(() => {}), unlink(telemetryPath).catch(() => {})])
+  await removeAutosave(filePath)
 }
