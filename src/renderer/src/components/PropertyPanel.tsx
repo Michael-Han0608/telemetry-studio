@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import BroadcastSectorSettings from './BroadcastSectorSettings'
 import { convertSpeed, convertToMps, speedUnitLabel, type SpeedUnit } from '@shared/units'
 import type { WidgetInstance, WidgetLayoutPreset } from '@shared/types'
+import type { AutoAxisCalibration } from '@shared/telemetry/imuCalibration'
 import { GPS_STYLE_PRESETS, SPEEDOMETER_STYLE_PRESETS, TIMER_STYLE_PRESETS, type StylePreset } from '@shared/widgets/presets'
 import { DEFAULT_GPS_STYLE, type GpsWidgetStyle } from '@shared/render/drawGpsWidget'
 import { DEFAULT_SPEEDOMETER_STYLE } from '@shared/render/drawSpeedometer'
@@ -85,7 +86,7 @@ function widgetLabel(type: WidgetInstance['type']): string {
   }
 }
 
-const AXIS_LABELS = ['Axis 1', 'Axis 2', 'Axis 3'] as const
+const AXIS_LABELS = ['X (Axis 1)', 'Y (Axis 2)', 'Z (Axis 3)'] as const
 
 function AxisOverrideFields({
   vertical,
@@ -162,7 +163,7 @@ function PresetRow<T>({ presets, onPick }: { presets: StylePreset<T>[]; onPick: 
   )
 }
 
-function PropertyPanel(): React.JSX.Element {
+function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): React.JSX.Element {
   const widgets = useWidgetStore((s) => s.widgets)
   const selectedId = useWidgetStore((s) => s.selectedId)
   const selectedIds = useWidgetStore((s) => s.selectedIds)
@@ -355,9 +356,8 @@ function PropertyPanel(): React.JSX.Element {
               />
             </label>
             <span className="field__hint">
-              How close the car/kart must pass to count as crossing the line. Lower this if a lap is
-              detected somewhere the track loops back near the line, but isn't the actual line -- use
-              the timeline's lap markers to spot and delete a false one if it still slips through.
+              The car must cross in the usual direction at 1 m/s or faster and leave this radius before
+              another crossing counts. Reduce the radius if a nearby section triggers a false lap.
             </span>
           </>
         )}
@@ -2115,9 +2115,8 @@ function PropertyPanel(): React.JSX.Element {
           </div>
 
           <span className="field__hint">
-            Lateral G (cornering) vs. longitudinal G (braking/accelerating), from the GoPro's own accelerometer. Axis mapping
-            is auto-calibrated per session -- turn on manual mapping below if it looks wrong (e.g. too little braking in the
-            footage to calibrate against).
+            GPS turns and speed changes help orient the GoPro accelerometer. Right turns move the dot right,
+            acceleration moves it up and braking moves it down.
           </span>
 
           <label className="field">
@@ -2273,6 +2272,14 @@ function PropertyPanel(): React.JSX.Element {
             <span>Use manual axis mapping</span>
           </label>
 
+          {!style.useManualAxes && calibration && (
+            <span className="field__hint">
+              Lateral {calibration.lateralSign < 0 ? '−' : '+'}{AXIS_LABELS[calibration.lateralAxis]},
+              longitudinal {calibration.longitudinalSign < 0 ? '−' : '+'}{AXIS_LABELS[calibration.longitudinalAxis]}.
+              {!calibration.lateralReliable && ' Check left and right on a known turn.'}
+              {!calibration.longitudinalReliable && ' Check acceleration and braking on a straight.'}
+            </span>
+          )}
           {style.useManualAxes && (
             <AxisOverrideFields
               vertical={style.verticalAxis}
@@ -2285,6 +2292,13 @@ function PropertyPanel(): React.JSX.Element {
               onChangeVerticalInverted={(inverted) => updateWidget(selected.id, { style: { ...style, verticalInverted: inverted } })}
               onChangeLateralOrLongitudinalInverted={(inverted) => updateWidget(selected.id, { style: { ...style, longitudinalInverted: inverted } })}
             />
+          )}
+          {style.useManualAxes && (
+            <label className="field field--checkbox">
+              <input type="checkbox" checked={style.lateralInverted}
+                onChange={(e) => updateWidget(selected.id, { style: { ...style, lateralInverted: e.target.checked } })} />
+              <span>Invert lateral</span>
+            </label>
           )}
 
           <label className="field">

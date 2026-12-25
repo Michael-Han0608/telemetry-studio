@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { TelemetrySample } from '../types'
-import { detectLapCrossings, detectLapCrossingsDetailed, fastestLapRange, getLapStateAt, lapTimesFromCrossings, nearestLatLon } from './laps'
+import { detectLapCrossings, detectLapCrossingsDetailed, fastestLapRange, getLapStateAt, lapTimesFromCrossings, legacyLapCrossingsForMigration, nearestLatLon } from './laps'
 // Numbering convention under test: the first crossing (e.g. the moment the user scrubs to the
 // line and marks it) starts Lap 1 immediately -- there's no separate untimed "Lap 0/out-lap"
 // segment before it, so setting the start/finish never appears to "jump to Lap 2" right away.
@@ -24,15 +24,68 @@ function makeLoopedSamples(lapCount: number, lapDurationMs: number, stepMs: numb
   const totalMs = lapCount * lapDurationMs
   for (let cts = 0; cts <= totalMs; cts += stepMs) {
     const angle = (2 * Math.PI * (cts - lapDurationMs / 2)) / lapDurationMs
-    const distancePhase = (1 - Math.cos(angle)) / 2 // 0 at crossings, 1 at the far side of the loop
-    const offsetDeg = distancePhase * 0.01
-    samples.push(makeSample(cts, { lat: startFinish.lat + offsetDeg, lon: startFinish.lon }))
+    // Travel through the marker on a circle. The old one-dimensional cosine
+    // stopped and reversed at the marker with a reported speed of zero.
+    const radius = 60
+    const speed = 2 * Math.PI * radius / (lapDurationMs / 1000)
+    samples.push(makeSample(cts, {
+      lat: startFinish.lat + radius * Math.sin(angle) / 111195,
+      lon: startFinish.lon + radius * (1 - Math.cos(angle)) / (111195 * Math.cos(startFinish.lat * Math.PI / 180)),
+      speed2D: speed, speed3D: speed
+    }))
   }
   return samples
 }
 
 describe('detectLapCrossings', () => {
   const startFinish = { lat: 51.5, lon: -0.1 }
+
+  function at(cts: number, northM: number, speed = 10): TelemetrySample {
+    return makeSample(cts, { lat: startFinish.lat + northM / 111195, lon: startFinish.lon, speed2D: speed, speed3D: speed })
+  }
+
+  it('cannot manufacture laps while parked on the marker, even with a stuck speed reading', () => {
+    const parked = Array.from({ length: 401 }, (_, i) => at(i * 100, 0, 0))
+    expect(legacyLapCrossingsForMigration(parked, startFinish, 15)).toEqual([100, 10100, 20100, 30100])
+    expect(detectLapCrossings(parked, startFinish)).toEqual([])
+    expect(detectLapCrossings(parked.map(s => ({ ...s, speed2D: 5 })), startFinish)).toEqual([])
+    expect(fastestLapRange(detectLapCrossings(parked, startFinish))).toBeNull()
+  })
+
+  it('rejects low-speed GPS drift without starting the cooldown before a real pass', () => {
+    const samples = Array.from({ length: 31 }, (_, i) => at(i * 100, i - 15, 0.12))
+    samples.push(...[-20, -10, 0, 10, 20].map((m, i) => at(4000 + i * 1000, m)))
+    expect(detectLapCrossings(samples, startFinish)).toEqual([6000])
+  })
+
+  it('requires a departure from the radius to rearm, even after the minimum lap duration', () => {
+    const inside = [-10, 0, 10, ...Array(11).fill(10), 0, -10, 0, 10, 20]
+    const samples = inside.map((m, i) => at(1000 * i, m))
+    expect(detectLapCrossings(samples, startFinish)).toEqual([1000])
+  })
+
+  it('ignores a turn-back and a wrong-way pass, but keeps a later slow forward pass', () => {
+    const samples = [
+      ...[-20, -10, 0, 10, 20].map((m, i) => at(1000 * i, m)),
+      ...[20, 10, 1, 10, 20].map((m, i) => at(20000 + 1000 * i, m)),
+      ...[20, 10, 0, -10, -20].map((m, i) => at(40000 + 1000 * i, m)),
+      ...Array.from({ length: 21 }, (_, i) => at(60000 + 1000 * i, 2 * i - 20, 2))
+    ]
+    expect(detectLapCrossings(samples, startFinish)).toEqual([2000, 70000])
+  })
+
+  it('does not let a single closer reverse pass flip the direction of a whole session', () => {
+    const samples = [0, 20000, 40000].flatMap((start, i) => [-20, -10, 0, 10, 20].map((m, j) => ({
+      ...at(start + j * 1000, i === 0 ? -m : m), lon: startFinish.lon + i * 0.00003
+    })))
+    expect(detectLapCrossings(samples, startFinish)).toEqual([22000, 42000])
+  })
+
+  it('cannot confirm motion using fixes across a GPS break', () => {
+    const samples = [at(0, -10), at(100, -1), at(200, 0), at(300, 0), at(600, 10)]
+    samples[3].lat += 1
+    expect(detectLapCrossings(samples, startFinish)).toEqual([])
+  })
 
   it('detects one crossing per lap for a clean looped track', () => {
     const samples = makeLoopedSamples(4, 30000, 200)
@@ -45,16 +98,8 @@ describe('detectLapCrossings', () => {
   })
 
   it('requires minLapMs between crossings to avoid double-counting a slow wobble near the line', () => {
-    const samples = [
-      makeSample(0, { lat: 51.5002, lon: -0.1 }), // 22m away
-      makeSample(1000, { lat: 51.5, lon: -0.1 }), // at s/f: local min #1
-      makeSample(2000, { lat: 51.5002, lon: -0.1 }), // pulls away momentarily
-      makeSample(3000, { lat: 51.5, lon: -0.1 }), // back at s/f: local min #2, too soon after #1 -> suppressed
-      makeSample(5000, { lat: 51.5002, lon: -0.1 }), // outside the detection radius
-      makeSample(29000, { lat: 51.5002, lon: -0.1 }), // signal has returned before the next pass
-      makeSample(30000, { lat: 51.5, lon: -0.1 }), // at s/f: local min #3, well after #1 -> registers
-      makeSample(31000, { lat: 51.5002, lon: -0.1 }) // padding after the pass
-    ]
+    const samples = [1000, 7000, 30000].flatMap(t => [at(t - 1000, -22, 22), at(t, 0, 22), at(t + 1000, 22, 22)])
+    expect(detectLapCrossings(samples, startFinish, 20, 5000)).toEqual([1000, 7000, 30000])
     const crossings = detectLapCrossings(samples, startFinish, 20, 10000)
     expect(crossings).toEqual([1000, 30000])
   })

@@ -6,6 +6,7 @@ import { loadProjectFromFile, saveProjectToFile } from './persistence'
 import { createWidget } from '../../shared/widgets/defaults'
 import { FORMULA1_FONT_ID } from '../../shared/render/fonts'
 import { createTelemetrySampler } from '../../shared/telemetry/sampleAt'
+import { detectLapTiming } from '../../shared/telemetry/laps'
 import { stitchClipTelemetry } from '../../shared/telemetry/stitchClips'
 import type { ClipInfo, ImportResult, ProjectPayload, TelemetrySample, VideoMeta } from '../../shared/types'
 
@@ -417,6 +418,39 @@ describe('project persistence', () => {
     expect(loaded.imported.clips[0].video.lrvPath).toBe(lrvPath)
   })
 
+  it.each([true, false])('keeps nudges, deletions and exclusions on surviving passes after removing a parked fix (references %s)', async (references) => {
+    const dir = mkdtempSync(join(tmpdir(), 'gpo-parked-'))
+    dirs.push(dir)
+    const payload = makePayload(dir)
+    const point = payload.imported.telemetry.samples[0]
+    const passes = [20000, 40000, 60000, 80000]
+    payload.imported.telemetry.samples = [
+      ...[0, 1000, 2000].map(cts => ({ ...point, cts, speed2D: 0, speed3D: 0 })),
+      ...passes.flatMap(time => [-1, 0, 1].map(dt => ({
+        ...point, cts: time + dt * 1000, lat: point.lat + dt * 20 / 111195, speed2D: 20, speed3D: 20
+      })))
+    ]
+    payload.crossingAdjustmentsMs = { '0': -20, '2': 40 }
+    payload.ignoredCrossings = { '0': true, '3': true }
+    payload.excludedLaps = { '1000:20000': true, '40000:80000': true }
+    const file = join(dir, 'parked.gpo')
+    await saveProjectToFile(file, payload)
+    const older = JSON.parse(readFileSync(file, 'utf8'))
+    if (references) older.crossingReferenceTimes = [1000, ...passes]
+    else delete older.crossingReferenceTimes
+    writeFileSync(file, JSON.stringify(older))
+
+    const loaded = await loadProjectFromFile(file)
+    expect(loaded.crossingAdjustmentsMs).toEqual({ '1': 40 })
+    expect(loaded.ignoredCrossings).toEqual({ '2': true })
+    const timing = detectLapTiming(loaded.imported.telemetry.samples, loaded.startFinish!, loaded.startFinishRadiusM,
+      loaded.crossingAdjustmentsMs, loaded.ignoredCrossings, loaded.excludedLaps)
+    expect(timing.crossings).toEqual([20000, 40040, 80000])
+    expect([...timing.excludedLapNumbers]).toEqual([2])
+    await saveProjectToFile(file, loaded)
+    expect(await loadProjectFromFile(file)).toEqual(loaded)
+  })
+
   it('cleans legacy telemetry in memory and remaps corrections by time rather than shifted crossing index', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'gpo-persist-'))
     dirs.push(dir)
@@ -426,7 +460,8 @@ describe('project persistence', () => {
       { ...point, cts: 0, lat: 52 },
       { ...point, cts: 1000 }, // old false crossing from a huge GPS snap
       { ...point, cts: 2000, lat: 53 },
-      ...[0.0002, 0.00009, 0.0002, 0.0003].map((offset, i) => ({ ...point, cts: 20000 + 1000 * i, lat: 51.5 + offset }))
+      ...[-1, 0, 1, 2].map(dt => ({ ...point, cts: 21000 + 1000 * dt, lat: 51.5 + dt * 10 / 111195,
+        lon: -0.10014, speed2D: 10, speed3D: 10 }))
     ]
     payload.crossingAdjustmentsMs = { '0': 123, '1': 40 }
     payload.ignoredCrossings = { '0': true, '1': true }

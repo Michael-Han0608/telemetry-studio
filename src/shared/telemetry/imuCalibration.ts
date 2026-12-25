@@ -1,4 +1,5 @@
 import type { ImuSample, TelemetrySample } from '../types'
+import { canConnectGpsSamples, isGpsRangeContinuous } from './gpsContinuity'
 import { findBracketIndex } from './interpolate'
 
 export interface AxisCalibration {
@@ -8,6 +9,11 @@ export interface AxisCalibration {
   longitudinalSign: 1 | -1
   lateralAxis: 0 | 1 | 2
   lateralSign: 1 | -1
+}
+
+export interface AutoAxisCalibration extends AxisCalibration {
+  lateralReliable: boolean
+  longitudinalReliable: boolean
 }
 
 export const GRAVITY_MPS2 = 9.80665
@@ -58,101 +64,122 @@ function detectVerticalAxis(accel: ImuSample[], gravity: ImuSample[]): { axis: 0
   return { axis: 0, sign: 1 }
 }
 
-/** dv/dt from GPS speed2D between consecutive samples -- a mount-orientation-independent reference
- *  for "true" longitudinal (forward/back) acceleration, since it's derived from the vehicle's actual
- *  direction of travel, not the camera's own body frame. */
-function gpsLongitudinalAccelReference(gpsSamples: TelemetrySample[]): { cts: number; accel: number }[] {
-  const reference: { cts: number; accel: number }[] = []
-  for (let i = 1; i < gpsSamples.length; i++) {
-    const dtSeconds = (gpsSamples[i].cts - gpsSamples[i - 1].cts) / 1000
-    if (dtSeconds <= 0) continue
-    const dv = gpsSamples[i].speed2D - gpsSamples[i - 1].speed2D
-    reference.push({ cts: (gpsSamples[i].cts + gpsSamples[i - 1].cts) / 2, accel: dv / dtSeconds })
-  }
-  return reference
+type Axis = 0 | 1 | 2
+const MIN_MOVING_MPS = 3
+const GPS_HALF_WINDOW_MS = 350
+const IMU_HALF_WINDOW_MS = 160
+const MIN_CONFIDENT_SAMPLES = 20
+
+interface Motion {
+  longitudinal: number
+  lateral: number | null
+  imu: [number, number]
 }
 
-function nearestAxisValue(accel: ImuSample[], axis: 0 | 1 | 2, cts: number): number | null {
-  if (accel.length === 0) return null
-  const i = findBracketIndex(accel, cts)
-  const j = Math.min(i + 1, accel.length - 1)
-  const chosen = Math.abs(accel[j].cts - cts) < Math.abs(accel[i].cts - cts) ? j : i
-  return axisValue(accel[chosen], axis)
-}
-
-function pearsonCorrelation(a: number[], b: number[]): number {
-  const n = a.length
-  if (n === 0) return 0
-  const meanA = a.reduce((s, x) => s + x, 0) / n
-  const meanB = b.reduce((s, x) => s + x, 0) / n
-  let numerator = 0
-  let denomA = 0
-  let denomB = 0
-  for (let i = 0; i < n; i++) {
-    const da = a[i] - meanA
-    const db = b[i] - meanB
-    numerator += da * db
-    denomA += da * da
-    denomB += db * db
-  }
-  const denom = Math.sqrt(denomA * denomB)
-  return denom === 0 ? 0 : numerator / denom
-}
-
-/**
- * Of the two non-vertical ACCL axes, whichever correlates best with the GPS-derived dv/dt reference
- * is longitudinal (braking/accelerating shows up as a real, matching pattern in that axis regardless
- * of camera mounting orientation or model-specific raw axis order). Needs *some* real braking/
- * accelerating events in the session to calibrate well -- a short, perfectly steady-speed clip won't
- * correlate reliably, which is exactly why a manual override exists in the property panel.
- */
-function detectLongitudinalAxis(accel: ImuSample[], gpsSamples: TelemetrySample[], verticalAxis: 0 | 1 | 2): { axis: 0 | 1 | 2; sign: 1 | -1 } {
-  const candidates = ([0, 1, 2] as const).filter((a) => a !== verticalAxis)
-  const reference = gpsLongitudinalAccelReference(gpsSamples)
-
-  if (reference.length < 2 || accel.length === 0) {
-    return { axis: candidates[0], sign: 1 }
-  }
-
-  let bestAxis = candidates[0]
-  let bestCorr = 0
-  for (const axis of candidates) {
-    const matchedAccel: number[] = []
-    const matchedRef: number[] = []
-    for (const r of reference) {
-      const v = nearestAxisValue(accel, axis, r.cts)
-      if (v === null) continue
-      matchedAccel.push(v)
-      matchedRef.push(r.accel)
+// GPS bearings between individual fixes are noisy. Use chords on both sides of the
+// same moving fix and a short ACCL average centred on it (no extrapolation at gaps).
+function sampleMotion(accel: ImuSample[], gps: TelemetrySample[], axes: Axis[]): Motion[] {
+  if (!accel.length || gps.length < 3) return []
+  const motion: Motion[] = []
+  // Short clips may not even span one pair of 350 ms chords. Retain a tentative
+  // speed-only mapping for those, without inferring a turn from a few fixes.
+  if (gps[gps.length - 1].cts - gps[0].cts < 2 * GPS_HALF_WINDOW_MS) {
+    for (let i = 1; i < gps.length; i++) {
+      const a = gps[i - 1], b = gps[i]
+      if (Math.min(a.speed2D, b.speed2D) < MIN_MOVING_MPS || !canConnectGpsSamples(a, b)) continue
+      const s = accel[findBracketIndex(accel, b.cts)]
+      if (s.cts < a.cts || s.cts > b.cts) continue
+      motion.push({ longitudinal: 1000 * (b.speed2D - a.speed2D) / (b.cts - a.cts), lateral: null,
+        imu: [axisValue(s, axes[0]), axisValue(s, axes[1])] })
     }
-    const corr = pearsonCorrelation(matchedAccel, matchedRef)
-    if (Math.abs(corr) > Math.abs(bestCorr)) {
-      bestCorr = corr
-      bestAxis = axis
-    }
+    return motion
   }
-  return { axis: bestAxis, sign: bestCorr >= 0 ? 1 : -1 }
+  let nextTime = -Infinity
+  for (let i = 1; i < gps.length - 1; i++) {
+    const p = gps[i]
+    if (p.cts < nextTime || p.speed2D < MIN_MOVING_MPS) continue
+    nextTime = p.cts + 100
+    const a = gps[Math.min(i - 1, findBracketIndex(gps, p.cts - GPS_HALF_WINDOW_MS))]
+    const b = gps[Math.max(i + 1, findBracketIndex(gps, p.cts + GPS_HALF_WINDOW_MS))]
+    const dt = (b.cts - a.cts) / 1000
+    if (Math.min(a.speed2D, b.speed2D) < MIN_MOVING_MPS || dt < 0.3 || dt > 2 || !isGpsRangeContinuous(gps, a.cts, b.cts)) continue
+    const longitudinal = (b.speed2D - a.speed2D) / dt
+    if (Math.abs(longitudinal) > 30) continue
+
+    const scale = Math.cos(p.lat * Math.PI / 180)
+    const ax = (p.lon - a.lon) * scale, ay = p.lat - a.lat
+    const bx = (b.lon - p.lon) * scale, by = b.lat - p.lat
+    // Clockwise is positive: a right turn plots toward RIGHT on the G diagram.
+    // atan2(cross, dot) handles north wrap. The chord midpoints are dt/2 apart.
+    const angle = Math.atan2(ay * bx - ax * by, ax * bx + ay * by)
+    const lateral = 2 * p.speed2D * angle / dt
+    const hasHeading = Math.min(Math.hypot(ax, ay), Math.hypot(bx, by)) * 111195 >= 1
+
+    let first = 0, second = 0, count = 0
+    const start = p.cts - IMU_HALF_WINDOW_MS, end = p.cts + IMU_HALF_WINDOW_MS
+    for (let j = findBracketIndex(accel, start); j < accel.length && accel[j].cts <= end; j++) {
+      const s = accel[j]
+      if (s.cts < start) continue
+      first += axisValue(s, axes[0])
+      second += axisValue(s, axes[1])
+      count++
+    }
+    if (count) motion.push({ longitudinal, lateral: hasHeading && Math.abs(lateral) <= 30 ? lateral : null,
+      imu: [first / count, second / count] })
+  }
+  return motion
 }
 
-/**
- * Resolves which raw ACCL/GYRO/GRAV axis is vertical/longitudinal/lateral for THIS session -- raw
- * axis order is camera-body-relative and not consistent across GoPro models (confirmed by extracting
- * real samples from Hero5/7/11 test fixtures: Hero5/11 read as vertical/lateral/longitudinal at rest,
- * Hero7 only exposes generic axis labels with no reliable semantic mapping). Computed once per
- * session (like the rest of TelemetrySampler's precomputed fields), not per frame.
- */
-export function calibrateAxes(accel: ImuSample[], gravity: ImuSample[], gpsSamples: TelemetrySample[]): AxisCalibration {
+// Pearson correlation. Noise on an essentially constant channel is not evidence
+// of an axis or its sign, even if the two small fluctuations happen to match.
+function correlation(rows: Motion[], reference: 'longitudinal' | 'lateral', axis: number): number {
+  const n = rows.length
+  if (n < 4) return 0
+  let x = 0, y = 0, xx = 0, yy = 0, xy = 0
+  for (const row of rows) {
+    const a = row[reference]!, b = row.imu[axis]
+    x += a
+    y += b
+    xx += a * a
+    yy += b * b
+    xy += a * b
+  }
+  const varX = xx / n - (x / n) ** 2
+  const varY = yy / n - (y / n) ** 2
+  if (varX < 0.25 ** 2 || varY < 0.1 ** 2) return 0
+  const r = (xy / n - (x / n) * (y / n)) / Math.sqrt(varX * varY)
+  return Math.abs(r) >= (n < MIN_CONFIDENT_SAMPLES ? 0.6 : 0.15) ? r : 0
+}
+
+/** Score both possible horizontal mappings once per session. Prefer straight-line
+ * braking for dv/dt: cornering forces often dwarf longitudinal acceleration.
+ * Either GPS reference can establish the axis order by itself, but only its own
+ * correlation can establish a sign. Keep the deterministic fallback on no evidence. */
+export function calibrateAxes(accel: ImuSample[], gravity: ImuSample[], gpsSamples: TelemetrySample[]): AutoAxisCalibration {
   const vertical = detectVerticalAxis(accel, gravity)
-  const longitudinal = detectLongitudinalAxis(accel, gpsSamples, vertical.axis)
-  const lateralAxis = ([0, 1, 2] as const).find((a) => a !== vertical.axis && a !== longitudinal.axis) as 0 | 1 | 2
+  const axes = ([0, 1, 2] as const).filter(a => a !== vertical.axis)
+  const motion = sampleMotion(accel, gpsSamples, axes)
+  const withHeading = motion.filter(row => row.lateral !== null)
+  const straights = withHeading.filter(row => Math.abs(row.lateral!) < 2)
+  const lateral = axes.map((_, i) => correlation(withHeading, 'lateral', i))
+  let longitudinal = axes.map((_, i) => correlation(straights, 'longitudinal', i))
+  if (straights.length < MIN_CONFIDENT_SAMPLES || !longitudinal.some(Boolean)) {
+    longitudinal = axes.map((_, i) => correlation(motion, 'longitudinal', i))
+  }
 
+  const difference = (longitudinal[0] ** 2 + lateral[1] ** 2) - (longitudinal[1] ** 2 + lateral[0] ** 2)
+  const forward = difference < 0 ? 1 : 0
+  const right = 1 - forward
+  const confident = motion.length >= MIN_CONFIDENT_SAMPLES && Math.abs(difference) >= 0.1
   return {
     verticalAxis: vertical.axis,
     verticalSign: vertical.sign,
-    longitudinalAxis: longitudinal.axis,
-    longitudinalSign: longitudinal.sign,
-    lateralAxis,
-    lateralSign: 1
+    longitudinalAxis: axes[forward],
+    longitudinalSign: longitudinal[forward] < 0 ? -1 : 1,
+    lateralAxis: axes[right],
+    lateralSign: lateral[right] < 0 ? -1 : 1,
+    lateralReliable: confident && withHeading.length >= MIN_CONFIDENT_SAMPLES && Math.abs(lateral[right]) >= 0.35,
+    longitudinalReliable: confident && Math.abs(longitudinal[forward]) >= 0.35
   }
 }
 

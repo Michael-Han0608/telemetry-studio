@@ -1,6 +1,6 @@
 import type { ImuSample, TelemetryData, TelemetrySample } from '../types'
 import { findBracketIndex, gaussianSmoothedValueAt, positionAt, projectTrack, smoothTrackPoints, type ProjectedPoint } from './interpolate'
-import { applyCalibration, calibrateAxes, GRAVITY_MPS2, type AxisCalibration } from './imuCalibration'
+import { applyCalibration, calibrateAxes, GRAVITY_MPS2, type AutoAxisCalibration, type AxisCalibration } from './imuCalibration'
 import { distanceMeters } from './laps'
 import { canConnectGpsSamples } from './gpsContinuity'
 
@@ -77,7 +77,7 @@ export interface TelemetrySampler {
   hasImuData: boolean
   /** Axis mapping auto-detected once for this session (see imuCalibration.ts). Callers can pass
    *  their own override (property-panel manual axis mapping) instead of using this default. */
-  defaultAxisCalibration: AxisCalibration
+  defaultAxisCalibration: AutoAxisCalibration
   /** Gaussian-smoothed lateral/longitudinal G-force at `cts`, projected onto the calibrated axes. */
   gForceAt: (cts: number, smoothingMs?: number, calibrationOverride?: AxisCalibration) => GForceReading
   /** Raw (unsmoothed -- a real friction-circle trail is a scatter, not a smooth line) calibrated

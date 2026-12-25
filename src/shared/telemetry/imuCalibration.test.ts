@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest'
 import goproTelemetry from 'gopro-telemetry'
 import type { ImuSample, TelemetrySample } from '../types'
 import { normalizeGpsTelemetry, normalizeImuTelemetry, type RawGoProTelemetry } from './normalize'
-import { applyCalibration, calibrateAxes } from './imuCalibration'
+import { applyCalibration, buildManualCalibration, calibrateAxes } from './imuCalibration'
+import { createTelemetrySampler } from './sampleAt'
 
 const FIXTURES_DIR = path.join(process.cwd(), 'node_modules/gopro-telemetry/samples')
 
@@ -68,6 +69,68 @@ describe('calibrateAxes against real GoPro fixture data', () => {
     expect(calibration.longitudinalAxis).not.toBe(calibration.verticalAxis)
     expect(calibration.lateralAxis).not.toBe(calibration.verticalAxis)
     expect(calibration.lateralAxis).not.toBe(calibration.longitudinalAxis)
+  })
+})
+
+// Alternate left and right turns at constant speed. There's no usable dv/dt, and the
+// bearing repeatedly crosses north. Include vibration on the other horizontal axis.
+function slalom() {
+  const gps: TelemetrySample[] = []
+  const accel: ImuSample[] = []
+  let east = 0, north = 0
+  for (let i = 0; i < 300; i++) {
+    const heading = 0.6 * Math.sin((i - 0.5) / 10)
+    east += Math.sin(heading)
+    north += Math.cos(heading)
+    gps.push({ cts: i * 100, lat: north / 111195, lon: east / 111195, altitude: 0, speed2D: 10, speed3D: 10 })
+    accel.push({ cts: i * 100, x: 9.8, y: -6 * Math.cos(i / 10), z: Math.sin(i * 2) })
+  }
+  return { gps, accel }
+}
+
+describe('GPS and IMU joint calibration', () => {
+  it('uses the direction of cornering even without braking and keeps manual overrides independent', () => {
+    const { gps, accel } = slalom()
+    const sampler = createTelemetrySampler({ samples: gps, accel, gravity: [], gyro: [], deviceName: 'test',
+      videoDurationMs: 30000, gpsStream: 'GPS5' })
+    expect(sampler.defaultAxisCalibration).toMatchObject({ lateralAxis: 1, lateralSign: -1, longitudinalAxis: 2,
+      lateralReliable: true, longitudinalReliable: false })
+    expect(sampler.gForceAt(6300).lateralG).toBeGreaterThan(0.5) // right
+    expect(sampler.gForceAt(3100).lateralG).toBeLessThan(-0.5) // left
+    expect(sampler.gForceHistoryAt(6300, 100).at(-1)!.lateralG).toBeGreaterThan(0.5)
+    const override = buildManualCalibration(0, 2, false, false, false)
+    expect(sampler.gForceAt(6300, 100, override).lateralG).toBeLessThan(-0.5)
+  })
+
+  it('resolves signed acceleration and braking from straight segments between turns', () => {
+    const { gps, accel } = slalom()
+    const origin = gps.at(-1)!
+    let north = 0
+    for (let i = 1; i < 200; i++) {
+      const cts = origin.cts + 100 * i
+      const speed = 10 + 3 * Math.sin(i / 10)
+      north += speed * 0.1
+      gps.push({ ...origin, cts, lat: origin.lat + north / 111195, speed2D: speed, speed3D: speed })
+      accel.push({ cts, x: 9.8, y: Math.sin(2 * i), z: -3 * Math.cos(i / 10) })
+    }
+    expect(calibrateAxes(accel, [], gps)).toMatchObject({ lateralAxis: 1, lateralSign: -1, longitudinalAxis: 2,
+      longitudinalSign: -1, lateralReliable: true, longitudinalReliable: true })
+  })
+
+  it('adapts to a different mounting orientation, including an inverted vertical axis', () => {
+    const { gps, accel } = slalom()
+    const rotated = accel.map(({ cts, x, y, z }) => ({ cts, x: z, y: -x, z: -y }))
+    expect(calibrateAxes(rotated, [], gps)).toMatchObject({
+      verticalAxis: 1, verticalSign: -1, lateralAxis: 2, lateralSign: 1, longitudinalAxis: 0
+    })
+  })
+
+  it('does not learn a direction from parking drift, disconnected fixes or non-overlapping sensors', () => {
+    const { gps, accel } = slalom()
+    const fallback = calibrateAxes(accel, [], [])
+    expect(calibrateAxes(accel, [], gps.map(p => ({ ...p, speed2D: 0.2 })))).toEqual(fallback)
+    expect(calibrateAxes(accel, [], gps.map((p, i) => ({ ...p, lat: p.lat + i % 2 })))).toEqual(fallback)
+    expect(calibrateAxes(accel, [], gps.map(p => ({ ...p, cts: p.cts + 50000 })))).toEqual(fallback)
   })
 })
 

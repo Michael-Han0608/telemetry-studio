@@ -19,11 +19,10 @@ vi.mock('../../shared/render/drawGpsWidget', async (importOriginal) => ({
 const startFinish = { lat: 51, lon: -0.1 }
 const telemetry: TelemetryData = {
   deviceName: 'test', gpsStream: 'GPS5', videoDurationMs: 33000,
-  samples: [
-    [0, 0.0002], [1000, 0.00009], [2000, 0.0002],
-    [15000, 0.0002], [16000, 0.000045], [17000, 0.0002],
-    [30000, 0.0002], [31000, 0.00009], [32000, 0.0002]
-  ].map(([cts, offset]) => ({ cts, lat: startFinish.lat + offset, lon: startFinish.lon, altitude: 10, speed2D: 10, speed3D: 10 })),
+  // Three eastbound passes, respectively 10, 5 and 10 metres north of the marker.
+  samples: [[1000, 10], [16000, 5], [31000, 10]].flatMap(([time, offset]) =>
+    [-1, 0, 1].map(dt => ({ cts: time + 1000 * dt, lat: startFinish.lat + offset / 111195,
+      lon: startFinish.lon + dt * 20 / (111195 * Math.cos(51 * Math.PI / 180)), altitude: 10, speed2D: 20, speed3D: 20 }))),
   accel: [], gyro: [], gravity: []
 }
 

@@ -122,7 +122,7 @@ function Editor(): React.JSX.Element {
         )}
       </div>
       <ErrorBoundary compactLabel="Property panel error">
-        <PropertyPanel />
+        <PropertyPanel calibration={sampler?.hasImuData ? sampler.defaultAxisCalibration : undefined} />
       </ErrorBoundary>
     </div>
   )

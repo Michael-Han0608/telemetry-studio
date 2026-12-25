@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { LatLon, TelemetrySample } from '../types'
 import { getBroadcastTimingFrame } from './broadcastSectors'
+import { detectLapTiming } from './laps'
 import { computeTrackTiming, getTrackDeltaStateAt, getTrackSectorStateAt, getTrackSectorSummaryAt } from './trackTiming'
 
 function point(fraction: number, radius = 80): LatLon {
@@ -18,6 +19,16 @@ const samples = sequence(circle(0), circle(60_000, 66_000), circle(126_000, 54_0
 const crossings = [0, 60_000, 126_000, 180_000, 240_000]
 
 describe('shared fixed-position track timing', () => {
+  it('never uses a wait at the finish as a Delta baseline, then uses the first real lap', () => {
+    const waiting = Array.from({ length: 400 }, (_, i) => ({ ...samples[0], cts: i * 100, speed2D: 0, speed3D: 0 }))
+    const session = [...waiting, ...samples.map(s => ({ ...s, cts: s.cts + 40000 }))]
+    const { crossings } = detectLapTiming(session, point(0))
+    const model = computeTrackTiming(session, crossings)
+    expect(crossings).toEqual([100000, 166000, 220000])
+    expect(getTrackDeltaStateAt(model, 122000).baselineLapMs).toBeNull()
+    expect(getTrackDeltaStateAt(model, 184000).baselineLapMs).toBe(66000)
+  })
+
   it('uses one circuit and fixed S1/S2 locations even when later laps are faster', () => {
     const model = computeTrackTiming(samples, crossings)
     expect(model.error).toBeNull()
