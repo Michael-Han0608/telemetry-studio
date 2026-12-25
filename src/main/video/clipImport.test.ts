@@ -36,6 +36,15 @@ function makeTelemetry(ctsValues: number[], overrides: Partial<TelemetryData> = 
 }
 
 describe('buildImportResult', () => {
+  it('allows ordinary video in external mode and preserves IMU data even without a camera GPS fix', () => {
+    const clip = { video: makeVideo('plain.mov', 6000), telemetry: makeTelemetry([], {
+      accel: [{ cts: 100, x: 1, y: 2, z: 3 }]
+    }) }
+    const t = buildImportResult([clip], true).telemetry
+    expect(t).toMatchObject({ gpsStream: 'none', samples: [], videoDurationMs: 6000, accel: clip.telemetry.accel })
+    expect(() => buildImportResult([clip])).toThrow(/No usable GPS/)
+  })
+
   // The first chapter of a multi-chapter recording commonly has no GPS fix yet (the module hadn't
   // locked when recording started) -- that alone must not reject an otherwise-good import.
   it('succeeds when only the first clip has no usable GPS but later clips do', () => {

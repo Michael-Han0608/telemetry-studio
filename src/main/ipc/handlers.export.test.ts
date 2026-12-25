@@ -8,7 +8,7 @@ import type { RunExportOptions } from '../export/runExport'
 
 const mocks = vi.hoisted(() => ({ handle: vi.fn(), save: vi.fn(), run: vi.fn(), send: vi.fn() }))
 vi.mock('electron', () => ({
-  ipcMain: { handle: mocks.handle }, dialog: { showSaveDialog: mocks.save },
+  ipcMain: { handle: mocks.handle, on: vi.fn() }, dialog: { showSaveDialog: mocks.save },
   BrowserWindow: { getFocusedWindow: () => null }, app: {}
 }))
 vi.mock('../video/previewProxy', () => ({ ensurePreviewProxy: vi.fn() }))

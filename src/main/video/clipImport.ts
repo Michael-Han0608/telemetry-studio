@@ -37,9 +37,14 @@ export async function probeAndParseClip(
   filePath: string,
   clipIndex: number,
   totalClips: number,
-  onProgress?: (progress: ImportProgress) => void
+  onProgress?: (progress: ImportProgress) => void,
+  allowPlainVideo = false
 ): Promise<ProbedClip> {
-  const video = await probeVideo(filePath)
+  const { hasGpmf, ...video } = await probeVideo(filePath)
+  if (allowPlainVideo && !hasGpmf) {
+    return { video, telemetry: { deviceName: video.fileName, gpsStream: 'none', videoDurationMs: video.durationMs,
+      samples: [], accel: [], gyro: [], gravity: [] } }
+  }
   const telemetry = await parseGoProTelemetry(filePath, video.durationMs, (progress) => {
     onProgress?.({ ...progress, clipIndex, totalClips })
   })
@@ -47,7 +52,7 @@ export async function probeAndParseClip(
 }
 
 /** Validates, computes each clip's position in the global timeline, and stitches telemetry. */
-export function buildImportResult(probed: ProbedClip[]): ImportResult {
+export function buildImportResult(probed: ProbedClip[], allowPlainVideo = false): ImportResult {
   validateClipsCompatible(probed.map((p) => p.video))
 
   const clips: ClipInfo[] = []
@@ -63,7 +68,10 @@ export function buildImportResult(probed: ProbedClip[]): ImportResult {
   // locked) contributes zero samples but shouldn't fail the whole import -- see
   // normalizeGpsTelemetry's own doc comment. Only reject here, once every clip has been stitched
   // together, if the ENTIRE session has no usable GPS anywhere.
-  if (telemetry.samples.length === 0) {
+  if (allowPlainVideo && !telemetry.samples.length) {
+    telemetry.deviceName = probed.find(p => p.telemetry.accel.length)?.telemetry.deviceName ?? clips[0]?.video.fileName ?? ''
+    telemetry.gpsStream = 'none'
+  } else if (telemetry.samples.length === 0) {
     throw new Error(
       'No usable GPS telemetry found in any selected clip. Make sure GPS was enabled and had a signal lock while recording (indoor tracks or covered areas often have no GPS signal).'
     )

@@ -489,6 +489,7 @@ export const videoMetaSchema = z.object({
   codec: z.string(),
   pixFmt: z.string(),
   hasAudio: z.boolean(),
+  recordedUtcMs: z.number().optional(),
   lrvPath: z.string().nullable().default(null)
 })
 
@@ -503,7 +504,11 @@ export const telemetrySampleSchema = z.object({
   lon: z.number(),
   altitude: z.number(),
   speed2D: z.number(),
-  speed3D: z.number()
+  speed3D: z.number(),
+  headingDeg: z.number().optional(),
+  satellites: z.number().optional(),
+  lateralG: z.number().optional(),
+  longitudinalG: z.number().optional()
 })
 
 export const imuSampleSchema = z.object({
@@ -515,7 +520,17 @@ export const imuSampleSchema = z.object({
 
 export const telemetryDataSchema = z.object({
   deviceName: z.string(),
-  gpsStream: z.enum(['GPS5', 'GPS9']),
+  gpsStream: z.enum(['GPS5', 'GPS9', 'VBO', 'none']),
+  sources: z.object({
+    camera: z.object({
+      deviceName: z.string(), gpsStream: z.enum(['GPS5', 'GPS9', 'none']), samples: z.array(telemetrySampleSchema)
+    }),
+    log: z.object({
+      fileName: z.string(), startUtcMs: z.number(), rows: z.number().int().positive(), samples: z.array(telemetrySampleSchema).min(2)
+    }),
+    useLog: z.boolean(), gSource: z.enum(['camera', 'gps', 'recorded']),
+    offsetMs: z.number(), driftMs: z.number()
+  }).optional(),
   samples: z.array(telemetrySampleSchema),
   videoDurationMs: z.number(),
   // .default([]) -- added after the telemetry cache format shipped, so an already-cached telemetry

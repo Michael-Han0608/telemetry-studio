@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { FORMULA1_BOLD, FORMULA1_FONT_ID, FORMULA1_REGULAR } from '@shared/render/fonts'
 
 interface Props {
@@ -18,18 +19,18 @@ function ProjectSettingsModal({ isOpen, defaultFontFamily, systemFonts, onChange
     <div className="whats-new__overlay" onMouseDown={onClose}>
       <div className="whats-new__panel" onMouseDown={(e) => e.stopPropagation()}>
         <div className="whats-new__header">
-          <span>Project Settings</span>
-          <button className="whats-new__close" onClick={onClose} aria-label="Close">
+          <span>{t("Project Settings")}</span>
+          <button className="whats-new__close" onClick={onClose} aria-label={t("Close")}>
             ×
           </button>
         </div>
         <div className="whats-new__scroll">
           <label className="field">
-            <span>Default font</span>
+            <span>{t("Default font")}</span>
             <select value={defaultFontFamily} onChange={(e) => onChangeDefaultFontFamily(e.target.value)}>
-              <option value={FORMULA1_FONT_ID}>Formula1 — Auto (recommended)</option>
-              <option value={FORMULA1_BOLD}>Formula1 Bold</option>
-              <option value={FORMULA1_REGULAR}>Formula1 Regular</option>
+              <option value={FORMULA1_FONT_ID}>{t("Formula1 — Auto (recommended)")}</option>
+              <option value={FORMULA1_BOLD}>{t("Formula1 Bold")}</option>
+              <option value={FORMULA1_REGULAR}>{t("Formula1 Regular")}</option>
               {systemFonts.map((font) => (
                 <option key={font} value={font}>
                   {font}
@@ -37,12 +38,7 @@ function ProjectSettingsModal({ isOpen, defaultFontFamily, systemFonts, onChange
               ))}
             </select>
           </label>
-          <span className="field__hint">
-            Applies to every widget's text by default. Any individual widget can override this with its own font, in its
-            own Style panel (Style tab, once a widget is selected). "Formula1 — Auto" lets each widget mix Bold/Regular
-            the way it always has (e.g. a label in Bold next to a value in Regular); picking "Formula1 Bold" or
-            "Formula1 Regular" directly instead uses that one weight for everything.
-          </span>
+          <span className="field__hint">{t("Applies to every widget's text by default. Any individual widget can override this with its own font, in its own Style panel (Style tab, once a widget is selected). \"Formula1 — Auto\" lets each widget mix Bold/Regular the way it always has (e.g. a label in Bold next to a value in Regular); picking \"Formula1 Bold\" or \"Formula1 Regular\" directly instead uses that one weight for everything.")}</span>
         </div>
       </div>
     </div>

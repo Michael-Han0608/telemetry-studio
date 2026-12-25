@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { formatTime } from '@shared/format'
 import { clipIndexAtGlobalMs } from '@shared/timeline/clipTiming'
@@ -382,19 +383,19 @@ function Timeline({ videoRef, playerApiRef, sampler }: Props): React.JSX.Element
       <button
         className="timeline__step"
         onClick={() => stepFrame(-1)}
-        aria-label="Previous frame"
-        title="Previous frame (Left arrow)"
+        aria-label={t("Previous frame")}
+        title={t("Previous frame (Left arrow)")}
       >
         ⏮
       </button>
-      <button className="timeline__play" onClick={togglePlay} aria-label={isPlaying ? 'Pause' : 'Play'} title="Play/pause (Space)">
+      <button className="timeline__play" onClick={togglePlay} aria-label={isPlaying ? t("Pause") : t("Play")} title={t("Play/pause (Space)")}>
         {isPlaying ? '⏸' : '▶'}
       </button>
       <button
         className="timeline__step"
         onClick={() => stepFrame(1)}
-        aria-label="Next frame"
-        title="Next frame (Right arrow)"
+        aria-label={t("Next frame")}
+        title={t("Next frame (Right arrow)")}
       >
         ⏭
       </button>
@@ -405,15 +406,12 @@ function Timeline({ videoRef, playerApiRef, sampler }: Props): React.JSX.Element
         disabled={!fastestLap}
         title={
           fastestLap
-            ? `Jump to your fastest lap (Lap ${fastestLap.lapNumber}, ${formatTime(fastestLap.timeMs, true)})`
-            : 'No completed lap yet -- set a start/finish line and complete at least one lap'
+            ? `${t("Jump to fastest lap")} (${t("Lap")} ${fastestLap.lapNumber}, ${formatTime(fastestLap.timeMs, true)})`
+            : t("No completed lap yet -- set a start/finish line and complete at least one lap")
         }
-      >
-        🏁 Fastest lap
-      </button>
+      >{t("🏁 Fastest lap")}</button>
       <button className="timeline__fastest-lap" onClick={() => setShowLapResults((open) => !open)}
-        aria-expanded={showLapResults} aria-controls="lap-results-editor" disabled={!laps.length}>
-        Lap results{excludedNumbers.size > 0 ? ` (${excludedNumbers.size} excluded)` : ''}
+        aria-expanded={showLapResults} aria-controls="lap-results-editor" disabled={!laps.length}>{t("Lap results")}{excludedNumbers.size > 0 ? ` (${excludedNumbers.size} ${t('excluded')})` : ''}
       </button>
       <div className="timeline__track" ref={trackRef} onMouseDown={handlePlayheadMouseDown}>
         <div className="timeline__fill" style={{ width: `${pct}%` }} />
@@ -444,10 +442,10 @@ function Timeline({ videoRef, playerApiRef, sampler }: Props): React.JSX.Element
               }}
               title={
                 ignored
-                  ? 'Deleted crossing (false detection) -- click to restore'
+                  ? t("Deleted crossing (false detection) -- click to restore")
                   : (precedingLapTime !== null
-                      ? `Lap ${lapNumber} start (Lap ${lapNumber - 1} was ${formatTime(precedingLapTime, true)})`
-                      : `Lap ${lapNumber} start`) + (excludedNumbers.has(lapNumber) ? ' -- lap excluded from results' : '') + (isAdjusted ? ' -- manually adjusted, click to fine-tune' : ' -- click to fine-tune')
+                      ? `${t("Lap")} ${lapNumber} ${t("start")} (${t("Lap")} ${lapNumber - 1} · ${formatTime(precedingLapTime, true)})`
+                      : `${t("Lap")} ${lapNumber} ${t("start")}`) + (excludedNumbers.has(lapNumber) ? " " + t("-- lap excluded from results") : '') + (isAdjusted ? " " + t("-- manually adjusted, click to fine-tune") : " " + t("-- click to fine-tune"))
               }
             />
           )
@@ -457,28 +455,27 @@ function Timeline({ videoRef, playerApiRef, sampler }: Props): React.JSX.Element
           className="timeline__trim-handle timeline__trim-handle--start"
           style={{ left: `${trimStartPct}%` }}
           onMouseDown={handleTrimHandleMouseDown('trimStart')}
-          title={`Trim start: ${formatTime(displayedTrimStartMs, true)}`}
+          title={`${t('Trim start')}: ${formatTime(displayedTrimStartMs, true)}`}
         />
         <div
           className="timeline__trim-handle timeline__trim-handle--end"
           style={{ left: `${trimEndPct}%` }}
           onMouseDown={handleTrimHandleMouseDown('trimEnd')}
-          title={`Trim end: ${formatTime(displayedTrimEndMs, true)}`}
+          title={`${t('Trim end')}: ${formatTime(displayedTrimEndMs, true)}`}
         />
       </div>
       <span className="timeline__time timeline__time--dim">{formatTime(totalDurationMs, true)}</span>
     </div>
-    {showLapResults && <section id="lap-results-editor" className="timeline-lap-results" aria-label="Manual lap results">
-      <p>Uncheck a lap to exclude its result, or check it to restore it. Crossings and lap numbers stay in place.
-        GPS gaps still limit which times can be calculated.</p>
+    {showLapResults && <section id="lap-results-editor" className="timeline-lap-results" aria-label={t("Manual lap results")}>
+      <p>{t("Uncheck a lap to exclude its result, or check it to restore it. Crossings and lap numbers stay in place. GPS gaps still limit which times can be calculated.")}</p>
       <div className="timeline-lap-results__list">
         {laps.map((lap) => <div key={lap.key} className={`timeline-lap-results__row${lap.excluded ? ' timeline-lap-results__row--excluded' : ''}`}>
-          <button className="timeline-nudge__button" onClick={() => jumpToLapStart(lap.startCts)} title={`Jump to lap ${lap.lapNumber} start`}>Lap {lap.lapNumber}</button>
+          <button className="timeline-nudge__button" onClick={() => jumpToLapStart(lap.startCts)} title={`${t("Jump to lap")} ${lap.lapNumber} ${t("start")}`}>{t("Lap")} {lap.lapNumber}</button>
           <span>{formatTime(lap.startCts, true)} – {formatTime(lap.endCts, true)}</span>
           <span>{formatTime(lap.endCts - lap.startCts, true)}</span>
           <label><input type="checkbox" checked={!lap.excluded} disabled={isExporting}
-            aria-label={`Count lap ${lap.lapNumber} result`} onChange={(e) => setLapExcluded(lap.key, !e.target.checked)} /> Count result</label>
-          <span>{lap.excluded ? 'Manually excluded' : lapTimes[lap.lapNumber - 1] === null ? 'GPS incomplete' : 'Counted'}</span>
+            aria-label={`${t('Count lap')} ${lap.lapNumber} ${t('result')}`} onChange={(e) => setLapExcluded(lap.key, !e.target.checked)} /> {t("Count result")}</label>
+          <span>{lap.excluded ? t("Manually excluded") : lapTimes[lap.lapNumber - 1] === null ? t("GPS incomplete") : t("Counted")}</span>
         </div>)}
       </div>
     </section>}
@@ -486,25 +483,19 @@ function Timeline({ videoRef, playerApiRef, sampler }: Props): React.JSX.Element
       <div className="timeline-nudge">
         {selectedCrossing.ignored ? (
           <>
-            <span className="timeline-nudge__label">
-              This crossing was deleted as a false detection. Adjacent lap intervals are merged until it is restored.
-            </span>
+            <span className="timeline-nudge__label">{t("This crossing was deleted as a false detection. Adjacent lap intervals are merged until it is restored.")}</span>
             <button
               className="timeline-nudge__button"
               onClick={() => restoreCrossing(selectedRawIndex)}
-              title="Restore this crossing"
-            >
-              Restore
-            </button>
+              title={t("Restore this crossing")}
+            >{t("Restore")}</button>
           </>
         ) : (
           <>
-            <span className="timeline-nudge__label">
-              Lap {selectedCrossing.lapNumber} start
-              {selectedAdjustmentFrames !== 0 && (
-                <span className="timeline-nudge__amount"> ({selectedAdjustmentFrames > 0 ? '+' : ''}{selectedAdjustmentFrames} frame{Math.abs(selectedAdjustmentFrames) === 1 ? '' : 's'})</span>
+            <span className="timeline-nudge__label">{t("Lap")} {selectedCrossing.lapNumber} {t("start")}{selectedAdjustmentFrames !== 0 && (
+                <span className="timeline-nudge__amount"> ({selectedAdjustmentFrames > 0 ? '+' : ''}{selectedAdjustmentFrames} {t("frame")}{Math.abs(selectedAdjustmentFrames) === 1 ? '' : 's'})</span>
               )}
-              {' -- crossing registered too early/late? Nudge it here.'}
+              {" " + t("-- crossing registered too early/late? Nudge it here.")}
             </span>
             <button
               className="timeline-nudge__button"
@@ -512,20 +503,16 @@ function Timeline({ videoRef, playerApiRef, sampler }: Props): React.JSX.Element
                 nudgeCrossing(selectedRawIndex, -selectedFrameMs)
                 playerApiRef.current?.seekToGlobalMs(selectedCrossingCts - selectedFrameMs)
               }}
-              title="1 frame earlier -- also seeks the video there so you can see the new crossing frame"
-            >
-              ◀ 1 frame
-            </button>
+              title={t("1 frame earlier -- also seeks the video there so you can see the new crossing frame")}
+            >{t("◀ 1 frame")}</button>
             <button
               className="timeline-nudge__button"
               onClick={() => {
                 nudgeCrossing(selectedRawIndex, selectedFrameMs)
                 playerApiRef.current?.seekToGlobalMs(selectedCrossingCts + selectedFrameMs)
               }}
-              title="1 frame later -- also seeks the video there so you can see the new crossing frame"
-            >
-              1 frame ▶
-            </button>
+              title={t("1 frame later -- also seeks the video there so you can see the new crossing frame")}
+            >{t("1 frame ▶")}</button>
             <button
               className="timeline-nudge__button timeline-nudge__button--reset"
               onClick={() => {
@@ -533,17 +520,15 @@ function Timeline({ videoRef, playerApiRef, sampler }: Props): React.JSX.Element
                 playerApiRef.current?.seekToGlobalMs(selectedCrossingCts - selectedAdjustmentMs)
               }}
               disabled={selectedAdjustmentFrames === 0}
-              title="Reset to the automatically detected position"
-            >
-              Reset
-            </button>
+              title={t("Reset to the automatically detected position")}
+            >{t("Reset")}</button>
             <button
               className="timeline-nudge__button"
               disabled={!selectedLap || isExporting}
               onClick={() => selectedLap && setLapExcluded(selectedLap.key, !selectedLap.excluded)}
-              title="Keep this lap and its crossings, but choose whether its result counts. A closing crossing is required."
+              title={t("Keep this lap and its crossings, but choose whether its result counts. A closing crossing is required.")}
             >
-              {selectedLap?.excluded ? `Restore lap ${selectedCrossing.lapNumber} result` : `Exclude lap ${selectedCrossing.lapNumber} result`}
+              {selectedLap?.excluded ? `${t('Restore lap')} ${selectedCrossing.lapNumber} ${t('result')}` : `${t('Exclude lap')} ${selectedCrossing.lapNumber} ${t('result')}`}
             </button>
             <button
               className="timeline-nudge__button timeline-nudge__button--delete"
@@ -551,19 +536,17 @@ function Timeline({ videoRef, playerApiRef, sampler }: Props): React.JSX.Element
                 ignoreCrossing(selectedRawIndex)
                 setSelectedRawIndex(null)
               }}
-              title="Remove a false crossing and merge its adjacent intervals. To keep a real lap, use Exclude result instead."
-            >
-              Delete crossing
-            </button>
+              title={t("Remove a false crossing and merge its adjacent intervals. To keep a real lap, use Exclude result instead.")}
+            >{t("Delete crossing")}</button>
           </>
         )}
-        <button className="timeline-nudge__button timeline-nudge__button--close" onClick={() => setSelectedRawIndex(null)} title="Close">
+        <button className="timeline-nudge__button timeline-nudge__button--close" onClick={() => setSelectedRawIndex(null)} title={t("Close")}>
           ×
         </button>
       </div>
     )}
     {speedCurve && (
-      <div className="timeline-sparkline" ref={sparklineRef} onMouseDown={handleSparklineMouseDown} title="Speed over time -- click to jump there">
+      <div className="timeline-sparkline" ref={sparklineRef} onMouseDown={handleSparklineMouseDown} title={t("Speed over time -- click to jump there")}>
         <canvas className="timeline-sparkline__canvas" ref={sparklineCanvasRef} />
         {trimStartPct > 0 && <div className="timeline__trim-mask timeline__trim-mask--start" style={{ width: `${trimStartPct}%` }} />}
         {trimEndPct < 100 && <div className="timeline__trim-mask timeline__trim-mask--end" style={{ left: `${trimEndPct}%` }} />}

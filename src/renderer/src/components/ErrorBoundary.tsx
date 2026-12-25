@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 
 interface Props {
@@ -32,11 +33,9 @@ class ErrorBoundary extends Component<Props, State> {
       }
       return (
         <div className="crash-screen">
-          <div className="crash-screen__title">Something went wrong</div>
+          <div className="crash-screen__title">{t("Something went wrong")}</div>
           <div className="crash-screen__message">{this.state.error.message}</div>
-          <button className="import-button" onClick={() => this.setState({ error: null })}>
-            Try to recover
-          </button>
+          <button className="import-button" onClick={() => this.setState({ error: null })}>{t("Try to recover")}</button>
         </div>
       )
     }

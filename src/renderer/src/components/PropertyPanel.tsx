@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { useEffect, useMemo, useState } from 'react'
 import BroadcastSectorSettings from './BroadcastSectorSettings'
 import { convertSpeed, convertToMps, speedUnitLabel, type SpeedUnit } from '@shared/units'
@@ -48,41 +49,41 @@ function readImageFileAsDataUrl(file: File): Promise<string> {
 function widgetLabel(type: WidgetInstance['type']): string {
   switch (type) {
     case 'gpsTrack':
-      return 'GPS Track'
+      return t('GPS Track')
     case 'speedometerAnalog':
-      return 'Speedometer (analog)'
+      return t('Speedometer (analog)')
     case 'speedometerDigital':
-      return 'Speedometer (digital)'
+      return t('Speedometer (digital)')
     case 'timer':
-      return 'Timer'
+      return t('Timer')
     case 'sectorTimer':
-      return 'Sector Timer'
+      return t('Sector Timer')
     case 'deltaTime':
-      return 'Delta Time'
+      return t('Delta Time')
     case 'predictiveLapTimer':
-      return 'Predictive Lap Timer'
+      return t('Predictive Lap Timer')
     case 'apexSpeedCallout':
-      return 'Apex Speed Callout'
+      return t('Apex Speed Callout')
     case 'speedDistanceGraph':
-      return 'Speed/Distance Graph'
+      return t('Speed/Distance Graph')
     case 'gForceDiagram':
-      return 'G-Force Diagram'
+      return t('G-Force Diagram')
     case 'rollAngle':
-      return 'Roll/Lean Angle'
+      return t('Roll/Lean Angle')
     case 'sessionSummary':
-      return 'Session Summary'
+      return t('Session Summary')
     case 'lapConsistency':
-      return 'Lap Consistency'
+      return t('Lap Consistency')
     case 'customText':
-      return 'Custom Text/Logo'
+      return t('Custom Text/Logo')
     case 'elevation':
-      return 'Elevation'
+      return t('Elevation')
     case 'distance':
-      return 'Distance'
+      return t('Distance')
     case 'compass':
-      return 'Compass/Heading'
+      return t('Compass/Heading')
     case 'accelTimer':
-      return 'Acceleration Timer'
+      return t('Acceleration Timer')
   }
 }
 
@@ -112,25 +113,25 @@ function AxisOverrideFields({
   return (
     <>
       <label className="field">
-        <span>Vertical axis</span>
+        <span>{t("Vertical axis")}</span>
         <select value={vertical} onChange={(e) => onChangeVertical(Number(e.target.value) as 0 | 1 | 2)}>
           {AXIS_LABELS.map((label, i) => (
             <option key={i} value={i}>
-              {label}
+              {t(label)}
             </option>
           ))}
         </select>
       </label>
       <label className="field field--checkbox">
         <input type="checkbox" checked={verticalInverted} onChange={(e) => onChangeVerticalInverted(e.target.checked)} />
-        <span>Invert vertical</span>
+        <span>{t("Invert vertical")}</span>
       </label>
       <label className="field">
-        <span>{lateralOrLongitudinalLabel} axis</span>
+        <span>{t(lateralOrLongitudinalLabel)} {t("axis")}</span>
         <select value={lateralOrLongitudinal} onChange={(e) => onChangeLateralOrLongitudinal(Number(e.target.value) as 0 | 1 | 2)}>
           {AXIS_LABELS.map((label, i) => (
             <option key={i} value={i}>
-              {label}
+              {t(label)}
             </option>
           ))}
         </select>
@@ -141,7 +142,7 @@ function AxisOverrideFields({
           checked={lateralOrLongitudinalInverted}
           onChange={(e) => onChangeLateralOrLongitudinalInverted(e.target.checked)}
         />
-        <span>Invert {lateralOrLongitudinalLabel.toLowerCase()}</span>
+        <span>{t("Invert")} {t(lateralOrLongitudinalLabel).toLowerCase()}</span>
       </label>
     </>
   )
@@ -299,18 +300,14 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
         <button
           className={`property-panel__tab${activeTab === 'widgets' ? ' property-panel__tab--active' : ''}`}
           onClick={() => setActiveTab('widgets')}
-        >
-          Widgets
-        </button>
+        >{t("Widgets")}</button>
         <button
           className={`property-panel__tab${activeTab === 'style' ? ' property-panel__tab--active' : ''}`}
           onClick={() => setActiveTab('style')}
-        >
-          Style
-        </button>
+        >{t("Style")}</button>
       </div>
 
-      {isExporting && <div className="property-panel__export-lock">Locked during export</div>}
+      {isExporting && <div className="property-panel__export-lock">{t("Locked during export")}</div>}
 
       <div className={`property-panel__content${isExporting ? ' property-panel__content--locked' : ''}`} inert={isExporting}>
 
@@ -318,34 +315,30 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
         <>
       <div className="property-panel__section">
         <div className="property-panel__header">
-          <span>Start/finish line</span>
+          <span>{t("Start/finish line")}</span>
         </div>
         <div className="property-panel__add-row">
           <button
             className="property-panel__add"
             onClick={setGlobalStartFinishHere}
             disabled={!imported || nearestLatLon(imported.telemetry.samples, currentTimeMs) === null}
-            title="Scrub the video to the exact frame where you cross the line, then click this"
-          >
-            Set at current position
-          </button>
+            title={t("Scrub the video to the exact frame where you cross the line, then click this")}
+          >{t("Set at current position")}</button>
           {startFinish && (
-            <button className="property-panel__delete" onClick={() => setStartFinish(null)}>
-              Clear
-            </button>
+            <button className="property-panel__delete" onClick={() => setStartFinish(null)}>{t("Clear")}</button>
           )}
         </div>
         <span className="field__hint">
           {imported && nearestLatLon(imported.telemetry.samples, currentTimeMs) === null &&
-            'No reliable GPS at this time. Choose a frame with a GPS position to set the line. '}
+            t("No reliable GPS at this time. Choose a frame with a GPS position to set the line.") + " "}
           {startFinish
-            ? `Set at ${startFinish.lat.toFixed(5)}, ${startFinish.lon.toFixed(5)}`
-            : 'Not set — used by any Timer (lap mode) or Sector Timer widget. Scrub to the lap line, then click "Set at current position".'}
+            ? `${t('Set at')} ${startFinish.lat.toFixed(5)}, ${startFinish.lon.toFixed(5)}`
+            : t("Not set — used by any Timer (lap mode) or Sector Timer widget. Scrub to the lap line, then click \"Set at current position\".")}
         </span>
         {startFinish && (
           <>
             <label className="field">
-              <span>Detection radius ({startFinishRadiusM}m)</span>
+              <span>{t("Detection radius (")}{startFinishRadiusM}{t("m)")}</span>
               <input
                 type="range"
                 min={3}
@@ -355,10 +348,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
                 onChange={(e) => setStartFinishRadiusM(Number(e.target.value))}
               />
             </label>
-            <span className="field__hint">
-              The car must cross in the usual direction at 1 m/s or faster and leave this radius before
-              another crossing counts. Reduce the radius if a nearby section triggers a false lap.
-            </span>
+            <span className="field__hint">{t("The car must cross in the usual direction at 1 m/s or faster and leave this radius before another crossing counts. Reduce the radius if a nearby section triggers a false lap.")}</span>
           </>
         )}
       </div>
@@ -367,75 +357,39 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
 
       <div className="property-panel__section">
         <div className="property-panel__header">
-          <span>Widgets</span>
+          <span>{t("Widgets")}</span>
         </div>
         <div className="property-panel__add-row">
-          <button className="property-panel__add" onClick={() => addWidget('gpsTrack')}>
-            + GPS Track
-          </button>
-          <button className="property-panel__add" onClick={() => addWidget('speedometerAnalog')}>
-            + Speedo (analog)
-          </button>
-          <button className="property-panel__add" onClick={() => addWidget('speedometerDigital')}>
-            + Speedo (digital)
-          </button>
-          <button className="property-panel__add" onClick={() => addWidget('timer')}>
-            + Timer
-          </button>
-          <button className="property-panel__add" onClick={() => addWidget('sectorTimer')}>
-            + Sector Timer
-          </button>
-          <button className="property-panel__add" onClick={() => addWidget('deltaTime')}>
-            + Delta Time
-          </button>
-          <button className="property-panel__add" onClick={() => addWidget('predictiveLapTimer')}>
-            + Predictive Lap Timer
-          </button>
-          <button className="property-panel__add" onClick={() => addWidget('apexSpeedCallout')}>
-            + Apex Speed Callout
-          </button>
-          <button className="property-panel__add" onClick={() => addWidget('speedDistanceGraph')}>
-            + Speed/Distance Graph
-          </button>
-          <button className="property-panel__add" onClick={() => addWidget('gForceDiagram')}>
-            + G-Force Diagram
-          </button>
-          <button className="property-panel__add" onClick={() => addWidget('rollAngle')}>
-            + Roll/Lean Angle
-          </button>
-          <button className="property-panel__add" onClick={() => addWidget('sessionSummary')}>
-            + Session Summary
-          </button>
-          <button className="property-panel__add" onClick={() => addWidget('lapConsistency')}>
-            + Lap Consistency
-          </button>
-          <button className="property-panel__add" onClick={() => addWidget('customText')}>
-            + Custom Text/Logo
-          </button>
-          <button className="property-panel__add" onClick={() => addWidget('elevation')}>
-            + Elevation
-          </button>
-          <button className="property-panel__add" onClick={() => addWidget('distance')}>
-            + Distance
-          </button>
-          <button className="property-panel__add" onClick={() => addWidget('compass')}>
-            + Compass/Heading
-          </button>
-          <button className="property-panel__add" onClick={() => addWidget('accelTimer')}>
-            + Acceleration Timer
-          </button>
+          <button className="property-panel__add" onClick={() => addWidget('gpsTrack')}>{t("+ GPS Track")}</button>
+          <button className="property-panel__add" onClick={() => addWidget('speedometerAnalog')}>{t("+ Speedo (analog)")}</button>
+          <button className="property-panel__add" onClick={() => addWidget('speedometerDigital')}>{t("+ Speedo (digital)")}</button>
+          <button className="property-panel__add" onClick={() => addWidget('timer')}>{t("+ Timer")}</button>
+          <button className="property-panel__add" onClick={() => addWidget('sectorTimer')}>{t("+ Sector Timer")}</button>
+          <button className="property-panel__add" onClick={() => addWidget('deltaTime')}>{t("+ Delta Time")}</button>
+          <button className="property-panel__add" onClick={() => addWidget('predictiveLapTimer')}>{t("+ Predictive Lap Timer")}</button>
+          <button className="property-panel__add" onClick={() => addWidget('apexSpeedCallout')}>{t("+ Apex Speed Callout")}</button>
+          <button className="property-panel__add" onClick={() => addWidget('speedDistanceGraph')}>{t("+ Speed/Distance Graph")}</button>
+          <button className="property-panel__add" onClick={() => addWidget('gForceDiagram')}>{t("+ G-Force Diagram")}</button>
+          <button className="property-panel__add" onClick={() => addWidget('rollAngle')}>{t("+ Roll/Lean Angle")}</button>
+          <button className="property-panel__add" onClick={() => addWidget('sessionSummary')}>{t("+ Session Summary")}</button>
+          <button className="property-panel__add" onClick={() => addWidget('lapConsistency')}>{t("+ Lap Consistency")}</button>
+          <button className="property-panel__add" onClick={() => addWidget('customText')}>{t("+ Custom Text/Logo")}</button>
+          <button className="property-panel__add" onClick={() => addWidget('elevation')}>{t("+ Elevation")}</button>
+          <button className="property-panel__add" onClick={() => addWidget('distance')}>{t("+ Distance")}</button>
+          <button className="property-panel__add" onClick={() => addWidget('compass')}>{t("+ Compass/Heading")}</button>
+          <button className="property-panel__add" onClick={() => addWidget('accelTimer')}>{t("+ Acceleration Timer")}</button>
         </div>
         <ul className="widget-list">
-          {widgets.length === 0 && <li className="widget-list__empty">No widgets yet</li>}
+          {widgets.length === 0 && <li className="widget-list__empty">{t("No widgets yet")}</li>}
           {widgets.map((w) => (
             <li
               key={w.id}
               className={`widget-list__item${selectedIds.includes(w.id) ? ' widget-list__item--active' : ''}`}
-              title="Click to select, shift-click to add/remove from selection"
+              title={t("Click to select, shift-click to add/remove from selection")}
               onClick={(e) => selectWidget(w.id, e.shiftKey)}
             >
               {w.locked && (
-                <span className="widget-list__lock-icon" title="Locked">
+                <span className="widget-list__lock-icon" title={t("Locked")}>
                   🔒
                 </span>
               )}
@@ -447,7 +401,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
 
       <div className="property-panel__section">
         <div className="property-panel__header">
-          <span>Layouts</span>
+          <span>{t("Layouts")}</span>
         </div>
         <div className="property-panel__add-row">
           {isSavingLayout ? (
@@ -456,7 +410,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
                 type="text"
                 className="layout-save-input"
                 autoFocus
-                placeholder="Layout name"
+                placeholder={t("Layout name")}
                 value={newLayoutName}
                 onChange={(e) => setNewLayoutName(e.target.value)}
                 onKeyDown={(e) => {
@@ -464,34 +418,26 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
                   else if (e.key === 'Escape') cancelSaveLayout()
                 }}
               />
-              <button className="property-panel__add" onClick={confirmSaveLayout} disabled={!newLayoutName.trim()}>
-                Save
-              </button>
-              <button className="property-panel__delete" onClick={cancelSaveLayout}>
-                Cancel
-              </button>
+              <button className="property-panel__add" onClick={confirmSaveLayout} disabled={!newLayoutName.trim()}>{t("Save")}</button>
+              <button className="property-panel__delete" onClick={cancelSaveLayout}>{t("Cancel")}</button>
             </>
           ) : (
-            <button className="property-panel__add" onClick={startSaveLayout} disabled={widgets.length === 0}>
-              Save current layout…
-            </button>
+            <button className="property-panel__add" onClick={startSaveLayout} disabled={widgets.length === 0}>{t("Save current layout…")}</button>
           )}
         </div>
         <ul className="widget-list">
-          {layoutPresets.length === 0 && <li className="widget-list__empty">No saved layouts yet</li>}
+          {layoutPresets.length === 0 && <li className="widget-list__empty">{t("No saved layouts yet")}</li>}
           {layoutPresets.map((preset) => (
             <li key={preset.id} className="widget-list__item layout-preset-row">
               <span className="layout-preset-row__name" title={preset.name}>
                 {preset.name}
               </span>
               <div className="layout-preset-row__actions">
-                <button className="property-panel__add" onClick={() => applyLayout(preset)} title="Load this saved layout">
-                  Load
-                </button>
+                <button className="property-panel__add" onClick={() => applyLayout(preset)} title={t("Load this saved layout")}>{t("Load")}</button>
                 <button
                   className="property-panel__delete"
                   onClick={() => deleteLayout(preset.id)}
-                  title="Delete this saved layout"
+                  title={t("Delete this saved layout")}
                 >
                   ×
                 </button>
@@ -503,9 +449,9 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
 
       <div className="property-panel__section">
         <div className="property-panel__header">
-          <span>Color themes</span>
+          <span>{t("Color themes")}</span>
         </div>
-        <span className="field__hint">Recolor every widget in one click -- position/size untouched.</span>
+        <span className="field__hint">{t("Recolor every widget in one click -- position/size untouched.")}</span>
         <div className="preset-row">
           {LAYOUT_THEMES.map((theme) => (
             <button
@@ -514,7 +460,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               style={{ background: theme.backgroundColor, border: `2px solid ${theme.accent}` }}
               onClick={() => applyTheme(theme)}
               disabled={widgets.length === 0}
-              title={`Apply the ${theme.name} theme to every widget`}
+              title={`${t("Apply theme to all widgets")} · ${theme.name}`}
             >
               <span className="theme-swatch__dot" style={{ background: theme.accent }} />
             </button>
@@ -528,61 +474,42 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
         <>
       {!selected && (
         <div className="property-panel__section">
-          <span className="field__hint">Select a widget (on the canvas, or from the Widgets tab's list) to edit its style.</span>
+          <span className="field__hint">{t("Select a widget (on the canvas, or from the Widgets tab's list) to edit its style.")}</span>
         </div>
       )}
 
       {selected && (
         <div className="property-panel__section">
           <div className="property-panel__header">
-            <span>Alignment{selectedIds.length > 1 ? ` (${selectedIds.length} selected)` : ''}</span>
+            <span>{t("Alignment")}{selectedIds.length > 1 ? ` (${selectedIds.length} ${t('selected')})` : ''}</span>
             {selectedIds.length > 1 && (
               <button
                 className="property-panel__delete"
-                title="Delete all selected widgets"
+                title={t("Delete all selected widgets")}
                 onClick={() => removeWidgets(selectedIds)}
-              >
-                Delete all
-              </button>
+              >{t("Delete all")}</button>
             )}
           </div>
           {selectedIds.length > 1 && (
-            <span className="field__hint">
-              Shift-click widgets (in the list above or on the video) to add/remove them. Dragging, aligning, deleting, or
-              nudging with the arrow keys applies to the whole selection.
-            </span>
+            <span className="field__hint">{t("Shift-click widgets (in the list above or on the video) to add/remove them. Dragging, aligning, deleting, or nudging with the arrow keys applies to the whole selection.")}</span>
           )}
 
           <div className="property-panel__add-row">
-            <button className="property-panel__add" title="Align left" onClick={() => alignHorizontal('left')}>
-              Left
-            </button>
-            <button className="property-panel__add" title="Center horizontally" onClick={() => alignHorizontal('centerH')}>
-              Center
-            </button>
-            <button className="property-panel__add" title="Align right" onClick={() => alignHorizontal('right')}>
-              Right
-            </button>
+            <button className="property-panel__add" title={t("Align left")} onClick={() => alignHorizontal('left')}>{t("Left")}</button>
+            <button className="property-panel__add" title={t("Center horizontally")} onClick={() => alignHorizontal('centerH')}>{t("Center")}</button>
+            <button className="property-panel__add" title={t("Align right")} onClick={() => alignHorizontal('right')}>{t("Right")}</button>
           </div>
           <div className="property-panel__add-row">
-            <button className="property-panel__add" title="Align top" onClick={() => alignVertical('top')}>
-              Top
-            </button>
-            <button className="property-panel__add" title="Center vertically" onClick={() => alignVertical('centerV')}>
-              Middle
-            </button>
-            <button className="property-panel__add" title="Align bottom" onClick={() => alignVertical('bottom')}>
-              Bottom
-            </button>
+            <button className="property-panel__add" title={t("Align top")} onClick={() => alignVertical('top')}>{t("Top")}</button>
+            <button className="property-panel__add" title={t("Center vertically")} onClick={() => alignVertical('centerV')}>{t("Middle")}</button>
+            <button className="property-panel__add" title={t("Align bottom")} onClick={() => alignVertical('bottom')}>{t("Bottom")}</button>
           </div>
           <div className="property-panel__add-row">
-            <button className="property-panel__add" title="Center both horizontally and vertically" onClick={centerBoth}>
-              Center both
-            </button>
+            <button className="property-panel__add" title={t("Center both horizontally and vertically")} onClick={centerBoth}>{t("Center both")}</button>
           </div>
 
           <label className="field">
-            <span>Padding ({(paddingFraction * 100).toFixed(1)}%)</span>
+            <span>{t("Padding (")}{(paddingFraction * 100).toFixed(1)}%)</span>
             <input
               type="range"
               min={0}
@@ -592,31 +519,28 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               onChange={(e) => setPaddingFraction(Number(e.target.value))}
             />
           </label>
-          <span className="field__hint">Used by the buttons above and by live snapping while dragging, so both match exactly.</span>
+          <span className="field__hint">{t("Used by the buttons above and by live snapping while dragging, so both match exactly.")}</span>
 
           <label className="field field--checkbox">
             <input type="checkbox" checked={snapEnabled} onChange={(e) => setSnapEnabled(e.target.checked)} />
-            <span>Snap to center/edges while dragging</span>
+            <span>{t("Snap to center/edges while dragging")}</span>
           </label>
 
           <label className="field field--checkbox">
             <input type="checkbox" checked={allTargetsLocked} onChange={toggleLocked} />
-            <span>Lock position/size{selectedIds.length > 1 ? ' (all selected)' : ''}</span>
+            <span>{t("Lock position/size")}{selectedIds.length > 1 ? " " + t("(all selected)") : ''}</span>
           </label>
-          <span className="field__hint">
-            A locked widget can't be dragged or resized on the canvas (and is skipped by group drag/nudge) --
-            still editable here in the property panel.
-          </span>
+          <span className="field__hint">{t("A locked widget can't be dragged or resized on the canvas (and is skipped by group drag/nudge) -- still editable here in the property panel.")}</span>
         </div>
       )}
 
       {selected && (
         <div className="property-panel__section">
           <div className="property-panel__header">
-            <span>Font</span>
+            <span>{t("Font")}</span>
           </div>
           <label className="field">
-            <span>Font family{selectedIds.length > 1 ? ' (all selected)' : ''}</span>
+            <span>{t("Font family")}{selectedIds.length > 1 ? " " + t("(all selected)") : ''}</span>
             <select
               value={selected.fontFamily ?? ''}
               onChange={(e) => {
@@ -624,10 +548,10 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
                 for (const w of targetWidgets) updateWidget(w.id, { fontFamily: value })
               }}
             >
-              <option value="">Inherit from global</option>
-              <option value={FORMULA1_FONT_ID}>Formula1 — Auto</option>
-              <option value={FORMULA1_BOLD}>Formula1 Bold</option>
-              <option value={FORMULA1_REGULAR}>Formula1 Regular</option>
+              <option value="">{t("Inherit from global")}</option>
+              <option value={FORMULA1_FONT_ID}>{t("Formula1 — Auto")}</option>
+              <option value={FORMULA1_BOLD}>{t("Formula1 Bold")}</option>
+              <option value={FORMULA1_REGULAR}>{t("Formula1 Regular")}</option>
               {systemFonts.map((font) => (
                 <option key={font} value={font}>
                   {font}
@@ -635,11 +559,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               ))}
             </select>
           </label>
-          <span className="field__hint">
-            Overrides the project-wide default font (Project Settings, in the File menu) for just this widget
-            {selectedIds.length > 1 ? ' selection' : ''}. "Formula1 — Auto" mixes Bold/Regular the way this widget
-            always has; "Formula1 Bold"/"Formula1 Regular" use that one weight for everything in it.
-          </span>
+          <span className="field__hint">{t("Overrides the project-wide default font (Project Settings, in the File menu) for just this widget")}{selectedIds.length > 1 ? " " + t("selection") : ''}{t(". \"Formula1 — Auto\" mixes Bold/Regular the way this widget always has; \"Formula1 Bold\"/\"Formula1 Regular\" use that one weight for everything in it.")}</span>
         </div>
       )}
 
@@ -650,10 +570,8 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
         return (
         <div className="property-panel__section">
           <div className="property-panel__header">
-            <span>GPS Track style</span>
-            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>
-              Delete
-            </button>
+            <span>{t("GPS Track style")}</span>
+            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>{t("Delete")}</button>
           </div>
 
           <PresetRow
@@ -662,7 +580,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           />
 
           <label className="field">
-            <span>Line color</span>
+            <span>{t("Line color")}</span>
             <input
               type="color"
               value={style.lineColor}
@@ -671,7 +589,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Line width ({style.lineWidth}px)</span>
+            <span>{t("Line width (")}{style.lineWidth}{t("px)")}</span>
             <input
               type="range"
               min={1}
@@ -683,7 +601,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Line opacity ({style.lineOpacity.toFixed(2)})</span>
+            <span>{t("Line opacity (")}{style.lineOpacity.toFixed(2)})</span>
             <input
               type="range"
               min={0.1}
@@ -695,7 +613,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Dot color</span>
+            <span>{t("Dot color")}</span>
             <input
               type="color"
               value={style.dotColor}
@@ -704,7 +622,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Dot radius ({style.dotRadius}px)</span>
+            <span>{t("Dot radius (")}{style.dotRadius}{t("px)")}</span>
             <input
               type="range"
               min={2}
@@ -721,25 +639,25 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               checked={style.dotGlow}
               onChange={(e) => updateWidget(selected.id, { style: { ...style, dotGlow: e.target.checked } })}
             />
-            <span>Dot glow</span>
+            <span>{t("Dot glow")}</span>
           </label>
 
           <label className="field">
-            <span>Track coloring</span>
+            <span>{t("Track coloring")}</span>
             <select
               value={style.colorMode}
               onChange={(e) => updateWidget(selected.id, { style: { ...style, colorMode: e.target.value as GpsWidgetStyle['colorMode'] } })}
             >
-              <option value="solid">Solid color</option>
-              <option value="speed">By speed</option>
-              <option value="braking">By braking/accelerating</option>
+              <option value="solid">{t("Solid color")}</option>
+              <option value="speed">{t("By speed")}</option>
+              <option value="braking">{t("By braking/accelerating")}</option>
             </select>
           </label>
 
           {style.colorMode === 'speed' && (
             <>
               <label className="field">
-                <span>Slow color</span>
+                <span>{t("Slow color")}</span>
                 <input
                   type="color"
                   value={style.slowColor}
@@ -747,21 +665,21 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
                 />
               </label>
               <label className="field">
-                <span>Fast color</span>
+                <span>{t("Fast color")}</span>
                 <input
                   type="color"
                   value={style.fastColor}
                   onChange={(e) => updateWidget(selected.id, { style: { ...style, fastColor: e.target.value } })}
                 />
               </label>
-              <span className="field__hint">Scaled to this session's own min/max speed.</span>
+              <span className="field__hint">{t("Scaled to this session's own min/max speed.")}</span>
             </>
           )}
 
           {style.colorMode === 'braking' && (
             <>
               <label className="field">
-                <span>Braking color</span>
+                <span>{t("Braking color")}</span>
                 <input
                   type="color"
                   value={style.brakingColor}
@@ -769,7 +687,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
                 />
               </label>
               <label className="field">
-                <span>Accelerating color</span>
+                <span>{t("Accelerating color")}</span>
                 <input
                   type="color"
                   value={style.acceleratingColor}
@@ -777,7 +695,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
                 />
               </label>
               <label className="field">
-                <span>Neutral color</span>
+                <span>{t("Neutral color")}</span>
                 <input
                   type="color"
                   value={style.neutralColor}
@@ -785,7 +703,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
                 />
               </label>
               <label className="field">
-                <span>Sensitivity ({style.brakingThresholdMps2.toFixed(1)} m/s²)</span>
+                <span>{t("Sensitivity (")}{style.brakingThresholdMps2.toFixed(1)} {t("m/s²)")}</span>
                 <input
                   type="range"
                   min={0.2}
@@ -804,53 +722,45 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               checked={style.showGhost}
               onChange={(e) => updateWidget(selected.id, { style: { ...style, showGhost: e.target.checked } })}
             />
-            <span>Show ghost (best lap's position)</span>
+            <span>{t("Show ghost (best lap's position)")}</span>
           </label>
           {style.showGhost && (
             <>
               <label className="field">
-                <span>Ghost color</span>
+                <span>{t("Ghost color")}</span>
                 <input
                   type="color"
                   value={style.ghostColor}
                   onChange={(e) => updateWidget(selected.id, { style: { ...style, ghostColor: e.target.value } })}
                 />
               </label>
-              <span className="field__hint">
-                A second marker at your fastest completed lap's own position at this same elapsed time into its
-                lap -- shows ahead/behind spatially on the track, not just as a number.
-              </span>
+              <span className="field__hint">{t("A second marker at your fastest completed lap's own position at this same elapsed time into its lap -- shows ahead/behind spatially on the track, not just as a number.")}</span>
               {ghostStatus === 'no-start-finish' && (
-                <span className="field__hint field__hint--warning">
-                  ⚠ Not shown yet -- set a start/finish line first (see the Start/finish line section at the top).
-                </span>
+                <span className="field__hint field__hint--warning">{t("⚠ Not shown yet -- set a start/finish line first (see the Start/finish line section at the top).")}</span>
               )}
               {ghostStatus === 'no-completed-lap' && (
-                <span className="field__hint field__hint--warning">
-                  ⚠ Not shown yet at the current scrub position -- it appears once your fastest completed lap
-                  exists to compare against, i.e. partway through lap 2 or later.
-                </span>
+                <span className="field__hint field__hint--warning">{t("⚠ Not shown yet at the current scrub position -- it appears once your fastest completed lap exists to compare against, i.e. partway through lap 2 or later.")}</span>
               )}
               {ghostStatus === 'active' && (
-                <span className="field__hint field__hint--ok">✓ Showing, comparing against your fastest completed lap so far.</span>
+                <span className="field__hint field__hint--ok">{t("✓ Showing, comparing against your fastest completed lap so far.")}</span>
               )}
             </>
           )}
 
           <label className="field">
-            <span>View mode</span>
+            <span>{t("View mode")}</span>
             <select
               value={style.viewMode}
               onChange={(e) => updateWidget(selected.id, { style: { ...style, viewMode: e.target.value as GpsWidgetStyle['viewMode'] } })}
             >
-              <option value="full">Full track</option>
-              <option value="window">Zoomed window (follows current position)</option>
+              <option value="full">{t("Full track")}</option>
+              <option value="window">{t("Zoomed window (follows current position)")}</option>
             </select>
           </label>
           {style.viewMode === 'window' && (
             <>
               <label className="field">
-                <span>Window radius ({style.windowRadiusM}m)</span>
+                <span>{t("Window radius (")}{style.windowRadiusM}{t("m)")}</span>
                 <input
                   type="range"
                   min={5}
@@ -860,10 +770,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
                   onChange={(e) => updateWidget(selected.id, { style: { ...style, windowRadiusM: Number(e.target.value) } })}
                 />
               </label>
-              <span className="field__hint">
-                Keeps the current position centered and zoomed in, so a close gap to the ghost marker is
-                actually visible instead of a fraction of a pixel on the full track.
-              </span>
+              <span className="field__hint">{t("Keeps the current position centered and zoomed in, so a close gap to the ghost marker is actually visible instead of a fraction of a pixel on the full track.")}</span>
             </>
           )}
 
@@ -873,14 +780,10 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               checked={style.trimAware}
               onChange={(e) => updateWidget(selected.id, { style: { ...style, trimAware: e.target.checked } })}
             />
-            <span>Crop map to trimmed range</span>
+            <span>{t("Crop map to trimmed range")}</span>
           </label>
           {style.trimAware && (
-            <span className="field__hint">
-              Only draws the track shape between your trim start/end points, instead of the whole recording --
-              use this to exclude a bad-GPS stretch (e.g. parked under cover, sitting on the grid) by trimming
-              it out of the video first.
-            </span>
+            <span className="field__hint">{t("Only draws the track shape between your trim start/end points, instead of the whole recording -- use this to exclude a bad-GPS stretch (e.g. parked under cover, sitting on the grid) by trimming it out of the video first.")}</span>
           )}
 
           <label className="field field--checkbox">
@@ -889,12 +792,12 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               checked={style.showApexMarkers}
               onChange={(e) => updateWidget(selected.id, { style: { ...style, showApexMarkers: e.target.checked } })}
             />
-            <span>Show apex markers</span>
+            <span>{t("Show apex markers")}</span>
           </label>
           {style.showApexMarkers && (
             <>
               <label className="field">
-                <span>Marker color</span>
+                <span>{t("Marker color")}</span>
                 <input
                   type="color"
                   value={style.apexMarkerColor}
@@ -902,7 +805,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
                 />
               </label>
               <label className="field">
-                <span>Sensitivity (min speed drop {style.apexMinDropMps.toFixed(1)} m/s)</span>
+                <span>{t("Sensitivity (min speed drop")} {style.apexMinDropMps.toFixed(1)} {t("m/s)")}</span>
                 <input
                   type="range"
                   min={2}
@@ -913,7 +816,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
                 />
               </label>
               <label className="field">
-                <span>Minimum gap between apexes ({(style.apexMinGapMs / 1000).toFixed(1)}s)</span>
+                <span>{t("Minimum gap between apexes (")}{(style.apexMinGapMs / 1000).toFixed(1)}{t("s)")}</span>
                 <input
                   type="range"
                   min={500}
@@ -923,15 +826,12 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
                   onChange={(e) => updateWidget(selected.id, { style: { ...style, apexMinGapMs: Number(e.target.value) } })}
                 />
               </label>
-              <span className="field__hint">
-                Plots a marker at each detected corner apex directly on the track -- independent of the Apex
-                Speed Callout widget's own detection settings, if you're also using that.
-              </span>
+              <span className="field__hint">{t("Plots a marker at each detected corner apex directly on the track -- independent of the Apex Speed Callout widget's own detection settings, if you're also using that.")}</span>
             </>
           )}
 
           <label className="field">
-            <span>Rotation ({selected.rotation}°)</span>
+            <span>{t("Rotation (")}{selected.rotation}°)</span>
             <input
               type="range"
               min={-180}
@@ -950,10 +850,8 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
         return (
         <div className="property-panel__section">
           <div className="property-panel__header">
-            <span>{widgetLabel(selected.type)} style</span>
-            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>
-              Delete
-            </button>
+            <span>{widgetLabel(selected.type)} {t("style")}</span>
+            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>{t("Delete")}</button>
           </div>
 
           <PresetRow
@@ -962,19 +860,19 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           />
 
           <label className="field">
-            <span>Unit</span>
+            <span>{t("Unit")}</span>
             <select
               value={style.unit}
               onChange={(e) => updateWidget(selected.id, { style: { ...style, unit: e.target.value as SpeedUnit } })}
             >
-              <option value="kmh">km/h</option>
-              <option value="mph">mph</option>
-              <option value="kn">knots</option>
+              <option value="kmh">{t("km/h")}</option>
+              <option value="mph">{t("mph")}</option>
+              <option value="kn">{t("knots")}</option>
             </select>
           </label>
 
           <label className="field">
-            <span>Smoothing ({style.smoothingMs}ms)</span>
+            <span>{t("Smoothing (")}{style.smoothingMs}{t("ms)")}</span>
             <input
               type="range"
               min={60}
@@ -988,7 +886,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           {selected.type === 'speedometerAnalog' && (
             <>
               <label className="field">
-                <span>Gauge min</span>
+                <span>{t("Gauge min")}</span>
                 <input
                   type="number"
                   value={style.min}
@@ -996,7 +894,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
                 />
               </label>
               <label className="field">
-                <span>Gauge max</span>
+                <span>{t("Gauge max")}</span>
                 <input
                   type="number"
                   value={style.max}
@@ -1007,7 +905,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           )}
 
           <label className="field">
-            <span>Text color</span>
+            <span>{t("Text color")}</span>
             <input
               type="color"
               value={style.color}
@@ -1016,7 +914,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Accent color</span>
+            <span>{t("Accent color")}</span>
             <input
               type="color"
               value={style.accentColor}
@@ -1030,11 +928,11 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               checked={style.showUnit}
               onChange={(e) => updateWidget(selected.id, { style: { ...style, showUnit: e.target.checked } })}
             />
-            <span>Show unit label</span>
+            <span>{t("Show unit label")}</span>
           </label>
 
           <label className="field">
-            <span>Text outline ({style.textOutlineWidth}px)</span>
+            <span>{t("Text outline (")}{style.textOutlineWidth}{t("px)")}</span>
             <input
               type="range"
               min={0}
@@ -1048,7 +946,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           {selected.type === 'speedometerDigital' && (
             <>
               <label className="field">
-                <span>Background color</span>
+                <span>{t("Background color")}</span>
                 <input
                   type="color"
                   value={style.backgroundColor}
@@ -1056,7 +954,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
                 />
               </label>
               <label className="field">
-                <span>Background opacity ({style.backgroundOpacity.toFixed(2)})</span>
+                <span>{t("Background opacity (")}{style.backgroundOpacity.toFixed(2)})</span>
                 <input
                   type="range"
                   min={0}
@@ -1067,7 +965,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
                 />
               </label>
               <label className="field">
-                <span>Corner radius ({style.cornerRadius}px)</span>
+                <span>{t("Corner radius (")}{style.cornerRadius}{t("px)")}</span>
                 <input
                   type="range"
                   min={0}
@@ -1082,7 +980,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
 
           {style.textOutlineWidth > 0 && (
             <label className="field">
-              <span>Outline color</span>
+              <span>{t("Outline color")}</span>
               <input
                 type="color"
                 value={style.textOutlineColor}
@@ -1092,7 +990,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           )}
 
           <label className="field">
-            <span>Rotation ({selected.rotation}°)</span>
+            <span>{t("Rotation (")}{selected.rotation}°)</span>
             <input
               type="range"
               min={-180}
@@ -1111,10 +1009,8 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
         return (
         <div className="property-panel__section">
           <div className="property-panel__header">
-            <span>Timer style</span>
-            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>
-              Delete
-            </button>
+            <span>{t("Timer style")}</span>
+            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>{t("Delete")}</button>
           </div>
 
           <PresetRow
@@ -1123,7 +1019,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           />
 
           <label className="field">
-            <span>Mode</span>
+            <span>{t("Mode")}</span>
             <select
               value={style.mode}
               onChange={(e) => {
@@ -1138,15 +1034,15 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
                 })
               }}
             >
-              <option value="elapsed">Elapsed (from video start)</option>
-              <option value="laps">Lap timer</option>
+              <option value="elapsed">{t("Elapsed (from video start)")}</option>
+              <option value="laps">{t("Lap timer")}</option>
             </select>
           </label>
 
           {style.mode === 'elapsed' && (
             <>
               <label className="field">
-                <span>Label</span>
+                <span>{t("Label")}</span>
                 <input
                   type="text"
                   value={style.label}
@@ -1155,7 +1051,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               </label>
 
               <label className="field">
-                <span>Label color</span>
+                <span>{t("Label color")}</span>
                 <input
                   type="color"
                   value={style.labelColor}
@@ -1168,7 +1064,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           {style.mode === 'laps' && (
             <>
               <label className="field">
-                <span>Header logo</span>
+                <span>{t("Header logo")}</span>
                 <input
                   type="file"
                   accept="image/*"
@@ -1186,12 +1082,10 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
                   <button
                     className="property-panel__delete"
                     onClick={() => updateWidget(selected.id, { style: { ...style, headerImageDataUrl: null } })}
-                  >
-                    Remove logo
-                  </button>
+                  >{t("Remove logo")}</button>
 
                   <label className="field">
-                    <span>Logo scale ({style.headerImageScale.toFixed(2)}x)</span>
+                    <span>{t("Logo scale (")}{style.headerImageScale.toFixed(2)}{t("x)")}</span>
                     <input
                       type="range"
                       min={0.3}
@@ -1205,7 +1099,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               )}
 
               <label className="field">
-                <span>Header text</span>
+                <span>{t("Header text")}</span>
                 <input
                   type="text"
                   value={style.headerText}
@@ -1214,7 +1108,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               </label>
 
               <label className="field">
-                <span>Header text color</span>
+                <span>{t("Header text color")}</span>
                 <input
                   type="color"
                   value={style.headerTextColor}
@@ -1223,33 +1117,33 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               </label>
 
               <label className="field">
-                <span>Row order</span>
+                <span>{t("Row order")}</span>
                 <select
                   value={style.rowOrder}
                   onChange={(e) => updateWidget(selected.id, { style: { ...style, rowOrder: e.target.value as TimerStyle['rowOrder'] } })}
                 >
-                  <option value="ranked">Ranked (fastest first)</option>
-                  <option value="chronological">Chronological (lap order)</option>
+                  <option value="ranked">{t("Ranked (fastest first)")}</option>
+                  <option value="chronological">{t("Chronological (lap order)")}</option>
                 </select>
               </label>
 
               {style.rowOrder === 'chronological' && (
                 <label className="field">
-                  <span>New laps added to</span>
+                  <span>{t("New laps added to")}</span>
                   <select
                     value={style.chronoDirection}
                     onChange={(e) =>
                       updateWidget(selected.id, { style: { ...style, chronoDirection: e.target.value as TimerStyle['chronoDirection'] } })
                     }
                   >
-                    <option value="newestOnTop">Top</option>
-                    <option value="newestOnBottom">Bottom</option>
+                    <option value="newestOnTop">{t("Top")}</option>
+                    <option value="newestOnBottom">{t("Bottom")}</option>
                   </select>
                 </label>
               )}
 
               <label className="field">
-                <span>Visible rows ({style.maxVisibleRows})</span>
+                <span>{t("Visible rows (")}{style.maxVisibleRows})</span>
                 <input
                   type="range"
                   min={1}
@@ -1261,7 +1155,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               </label>
 
               <label className="field">
-                <span>Background color</span>
+                <span>{t("Background color")}</span>
                 <input
                   type="color"
                   value={style.backgroundColor}
@@ -1270,7 +1164,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               </label>
 
               <label className="field">
-                <span>Background opacity ({style.backgroundOpacity.toFixed(2)})</span>
+                <span>{t("Background opacity (")}{style.backgroundOpacity.toFixed(2)})</span>
                 <input
                   type="range"
                   min={0}
@@ -1282,7 +1176,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               </label>
 
               <label className="field">
-                <span>Corner radius ({style.cornerRadius}px)</span>
+                <span>{t("Corner radius (")}{style.cornerRadius}{t("px)")}</span>
                 <input
                   type="range"
                   min={0}
@@ -1296,7 +1190,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           )}
 
           <label className="field">
-            <span>Time color</span>
+            <span>{t("Time color")}</span>
             <input
               type="color"
               value={style.color}
@@ -1310,11 +1204,11 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               checked={style.showCentiseconds}
               onChange={(e) => updateWidget(selected.id, { style: { ...style, showCentiseconds: e.target.checked } })}
             />
-            <span>Show centiseconds</span>
+            <span>{t("Show centiseconds")}</span>
           </label>
 
           <label className="field">
-            <span>Text outline ({style.textOutlineWidth}px)</span>
+            <span>{t("Text outline (")}{style.textOutlineWidth}{t("px)")}</span>
             <input
               type="range"
               min={0}
@@ -1327,7 +1221,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
 
           {style.textOutlineWidth > 0 && (
             <label className="field">
-              <span>Outline color</span>
+              <span>{t("Outline color")}</span>
               <input
                 type="color"
                 value={style.textOutlineColor}
@@ -1337,7 +1231,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           )}
 
           <label className="field">
-            <span>Rotation ({selected.rotation}°)</span>
+            <span>{t("Rotation (")}{selected.rotation}°)</span>
             <input
               type="range"
               min={-180}
@@ -1356,15 +1250,11 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
         return (
         <div className="property-panel__section">
           <div className="property-panel__header">
-            <span>Sector Timer style</span>
-            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>
-              Delete
-            </button>
+            <span>{t("Sector Timer style")}</span>
+            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>{t("Delete")}</button>
           </div>
 
-          <span className="field__hint">
-            Uses the shared fixed sector positions and reference lap configured under Sectors &amp; Delta.
-          </span>
+          <span className="field__hint">{t("Uses the shared fixed sector positions and reference lap configured under Sectors & Delta.")}</span>
 
           <BroadcastSectorSettings style={style} onChange={(next) => {
             const video = imported?.clips[0]?.video
@@ -1382,11 +1272,11 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               checked={style.showLastLapRow}
               onChange={(e) => updateWidget(selected.id, { style: { ...style, showLastLapRow: e.target.checked } })}
             />
-            <span>Show last lap's sectors</span>
+            <span>{t("Show last lap's sectors")}</span>
           </label>
 
           <label className="field">
-            <span>Time color</span>
+            <span>{t("Time color")}</span>
             <input
               type="color"
               value={style.color}
@@ -1395,7 +1285,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Label color</span>
+            <span>{t("Label color")}</span>
             <input
               type="color"
               value={style.labelColor}
@@ -1404,7 +1294,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Text outline ({style.textOutlineWidth}px)</span>
+            <span>{t("Text outline (")}{style.textOutlineWidth}{t("px)")}</span>
             <input
               type="range"
               min={0}
@@ -1417,7 +1307,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
 
           {style.textOutlineWidth > 0 && (
             <label className="field">
-              <span>Outline color</span>
+              <span>{t("Outline color")}</span>
               <input
                 type="color"
                 value={style.textOutlineColor}
@@ -1427,7 +1317,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           )}
 
           <label className="field">
-            <span>Background color</span>
+            <span>{t("Background color")}</span>
             <input
               type="color"
               value={style.backgroundColor}
@@ -1436,7 +1326,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Background opacity ({style.backgroundOpacity.toFixed(2)})</span>
+            <span>{t("Background opacity (")}{style.backgroundOpacity.toFixed(2)})</span>
             <input
               type="range"
               min={0}
@@ -1448,7 +1338,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Corner radius ({style.cornerRadius}px)</span>
+            <span>{t("Corner radius (")}{style.cornerRadius}{t("px)")}</span>
             <input
               type="range"
               min={0}
@@ -1461,7 +1351,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
 
           </>}
           <label className="field">
-            <span>Rotation ({selected.rotation}°)</span>
+            <span>{t("Rotation (")}{selected.rotation}°)</span>
             <input
               type="range"
               min={-180}
@@ -1480,18 +1370,14 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
         return (
         <div className="property-panel__section">
           <div className="property-panel__header">
-            <span>Delta Time style</span>
-            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>
-              Delete
-            </button>
+            <span>{t("Delta Time style")}</span>
+            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>{t("Delete")}</button>
           </div>
 
-          <span className="field__hint">
-            Uses the global start/finish line above. Compares the live lap against your best completed lap so far.
-          </span>
+          <span className="field__hint">{t("Uses the global start/finish line above. Compares the live lap against your best completed lap so far.")}</span>
 
           <label className="field">
-            <span>Label</span>
+            <span>{t("Label")}</span>
             <input
               type="text"
               value={style.label}
@@ -1500,7 +1386,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Label color</span>
+            <span>{t("Label color")}</span>
             <input
               type="color"
               value={style.labelColor}
@@ -1509,7 +1395,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Faster (ahead) color</span>
+            <span>{t("Faster (ahead) color")}</span>
             <input
               type="color"
               value={style.fasterColor}
@@ -1518,7 +1404,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Slower (behind) color</span>
+            <span>{t("Slower (behind) color")}</span>
             <input
               type="color"
               value={style.slowerColor}
@@ -1527,7 +1413,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Neutral color (no baseline yet)</span>
+            <span>{t("Neutral color (no baseline yet)")}</span>
             <input
               type="color"
               value={style.neutralColor}
@@ -1536,7 +1422,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Text outline ({style.textOutlineWidth}px)</span>
+            <span>{t("Text outline (")}{style.textOutlineWidth}{t("px)")}</span>
             <input
               type="range"
               min={0}
@@ -1549,7 +1435,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
 
           {style.textOutlineWidth > 0 && (
             <label className="field">
-              <span>Outline color</span>
+              <span>{t("Outline color")}</span>
               <input
                 type="color"
                 value={style.textOutlineColor}
@@ -1559,7 +1445,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           )}
 
           <label className="field">
-            <span>Background color</span>
+            <span>{t("Background color")}</span>
             <input
               type="color"
               value={style.backgroundColor}
@@ -1568,7 +1454,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Background opacity ({style.backgroundOpacity.toFixed(2)})</span>
+            <span>{t("Background opacity (")}{style.backgroundOpacity.toFixed(2)})</span>
             <input
               type="range"
               min={0}
@@ -1580,7 +1466,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Corner radius ({style.cornerRadius}px)</span>
+            <span>{t("Corner radius (")}{style.cornerRadius}{t("px)")}</span>
             <input
               type="range"
               min={0}
@@ -1592,7 +1478,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Rotation ({selected.rotation}°)</span>
+            <span>{t("Rotation (")}{selected.rotation}°)</span>
             <input
               type="range"
               min={-180}
@@ -1611,18 +1497,14 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
         return (
         <div className="property-panel__section">
           <div className="property-panel__header">
-            <span>Predictive Lap Timer style</span>
-            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>
-              Delete
-            </button>
+            <span>{t("Predictive Lap Timer style")}</span>
+            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>{t("Delete")}</button>
           </div>
 
-          <span className="field__hint">
-            Uses the global start/finish line above. Projects the final lap time from the current pace vs. your best completed lap.
-          </span>
+          <span className="field__hint">{t("Uses the global start/finish line above. Projects the final lap time from the current pace vs. your best completed lap.")}</span>
 
           <label className="field">
-            <span>Label</span>
+            <span>{t("Label")}</span>
             <input
               type="text"
               value={style.label}
@@ -1631,7 +1513,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Label color</span>
+            <span>{t("Label color")}</span>
             <input
               type="color"
               value={style.labelColor}
@@ -1640,7 +1522,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Time color</span>
+            <span>{t("Time color")}</span>
             <input
               type="color"
               value={style.color}
@@ -1654,13 +1536,13 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               checked={style.showDelta}
               onChange={(e) => updateWidget(selected.id, { style: { ...style, showDelta: e.target.checked } })}
             />
-            <span>Show delta sub-readout</span>
+            <span>{t("Show delta sub-readout")}</span>
           </label>
 
           {style.showDelta && (
             <>
               <label className="field">
-                <span>Faster (ahead) color</span>
+                <span>{t("Faster (ahead) color")}</span>
                 <input
                   type="color"
                   value={style.fasterColor}
@@ -1668,7 +1550,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
                 />
               </label>
               <label className="field">
-                <span>Slower (behind) color</span>
+                <span>{t("Slower (behind) color")}</span>
                 <input
                   type="color"
                   value={style.slowerColor}
@@ -1679,7 +1561,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           )}
 
           <label className="field">
-            <span>Text outline ({style.textOutlineWidth}px)</span>
+            <span>{t("Text outline (")}{style.textOutlineWidth}{t("px)")}</span>
             <input
               type="range"
               min={0}
@@ -1692,7 +1574,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
 
           {style.textOutlineWidth > 0 && (
             <label className="field">
-              <span>Outline color</span>
+              <span>{t("Outline color")}</span>
               <input
                 type="color"
                 value={style.textOutlineColor}
@@ -1702,7 +1584,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           )}
 
           <label className="field">
-            <span>Background color</span>
+            <span>{t("Background color")}</span>
             <input
               type="color"
               value={style.backgroundColor}
@@ -1711,7 +1593,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Background opacity ({style.backgroundOpacity.toFixed(2)})</span>
+            <span>{t("Background opacity (")}{style.backgroundOpacity.toFixed(2)})</span>
             <input
               type="range"
               min={0}
@@ -1723,7 +1605,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Corner radius ({style.cornerRadius}px)</span>
+            <span>{t("Corner radius (")}{style.cornerRadius}{t("px)")}</span>
             <input
               type="range"
               min={0}
@@ -1735,7 +1617,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Rotation ({selected.rotation}°)</span>
+            <span>{t("Rotation (")}{selected.rotation}°)</span>
             <input
               type="range"
               min={-180}
@@ -1754,30 +1636,26 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
         return (
         <div className="property-panel__section">
           <div className="property-panel__header">
-            <span>Apex Speed Callout style</span>
-            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>
-              Delete
-            </button>
+            <span>{t("Apex Speed Callout style")}</span>
+            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>{t("Delete")}</button>
           </div>
 
-          <span className="field__hint">
-            Independent of the start/finish line. Flashes the minimum speed reached each time heavy braking is immediately followed by acceleration.
-          </span>
+          <span className="field__hint">{t("Independent of the start/finish line. Flashes the minimum speed reached each time heavy braking is immediately followed by acceleration.")}</span>
 
           <label className="field">
-            <span>Unit</span>
+            <span>{t("Unit")}</span>
             <select
               value={style.unit}
               onChange={(e) => updateWidget(selected.id, { style: { ...style, unit: e.target.value as SpeedUnit } })}
             >
-              <option value="kmh">km/h</option>
-              <option value="mph">mph</option>
-              <option value="kn">knots</option>
+              <option value="kmh">{t("km/h")}</option>
+              <option value="mph">{t("mph")}</option>
+              <option value="kn">{t("knots")}</option>
             </select>
           </label>
 
           <label className="field">
-            <span>Label</span>
+            <span>{t("Label")}</span>
             <input
               type="text"
               value={style.label}
@@ -1786,7 +1664,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Text color</span>
+            <span>{t("Text color")}</span>
             <input
               type="color"
               value={style.color}
@@ -1795,7 +1673,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Flash duration ({(style.flashDurationMs / 1000).toFixed(1)}s)</span>
+            <span>{t("Flash duration (")}{(style.flashDurationMs / 1000).toFixed(1)}{t("s)")}</span>
             <input
               type="range"
               min={1000}
@@ -1807,7 +1685,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Sensitivity ({style.minDropMps.toFixed(1)} m/s drop)</span>
+            <span>{t("Sensitivity (")}{style.minDropMps.toFixed(1)} {t("m/s drop)")}</span>
             <input
               type="range"
               min={2}
@@ -1819,7 +1697,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Minimum gap between apexes ({(style.minGapMs / 1000).toFixed(1)}s)</span>
+            <span>{t("Minimum gap between apexes (")}{(style.minGapMs / 1000).toFixed(1)}{t("s)")}</span>
             <input
               type="range"
               min={500}
@@ -1831,7 +1709,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Text outline ({style.textOutlineWidth}px)</span>
+            <span>{t("Text outline (")}{style.textOutlineWidth}{t("px)")}</span>
             <input
               type="range"
               min={0}
@@ -1844,7 +1722,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
 
           {style.textOutlineWidth > 0 && (
             <label className="field">
-              <span>Outline color</span>
+              <span>{t("Outline color")}</span>
               <input
                 type="color"
                 value={style.textOutlineColor}
@@ -1854,7 +1732,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           )}
 
           <label className="field">
-            <span>Background color</span>
+            <span>{t("Background color")}</span>
             <input
               type="color"
               value={style.backgroundColor}
@@ -1863,7 +1741,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Background opacity ({style.backgroundOpacity.toFixed(2)})</span>
+            <span>{t("Background opacity (")}{style.backgroundOpacity.toFixed(2)})</span>
             <input
               type="range"
               min={0}
@@ -1875,7 +1753,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Corner radius ({style.cornerRadius}px)</span>
+            <span>{t("Corner radius (")}{style.cornerRadius}{t("px)")}</span>
             <input
               type="range"
               min={0}
@@ -1887,7 +1765,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Rotation ({selected.rotation}°)</span>
+            <span>{t("Rotation (")}{selected.rotation}°)</span>
             <input
               type="range"
               min={-180}
@@ -1906,35 +1784,29 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
         return (
         <div className="property-panel__section">
           <div className="property-panel__header">
-            <span>Speed/Distance Graph style</span>
-            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>
-              Delete
-            </button>
+            <span>{t("Speed/Distance Graph style")}</span>
+            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>{t("Delete")}</button>
           </div>
 
-          <span className="field__hint">
-            Uses the global start/finish line above. Speed vs. distance-into-the-lap, resetting at the start of every lap.
-          </span>
+          <span className="field__hint">{t("Uses the global start/finish line above. Speed vs. distance-into-the-lap, resetting at the start of every lap.")}</span>
 
           <label className="field">
-            <span>View mode</span>
+            <span>{t("View mode")}</span>
             <select
               value={style.viewMode}
               onChange={(e) => updateWidget(selected.id, { style: { ...style, viewMode: e.target.value as SpeedDistanceGraphStyle['viewMode'] } })}
             >
-              <option value="fullLap">Full lap (each lap its own color)</option>
-              <option value="window">Local window (only current lap colored)</option>
+              <option value="fullLap">{t("Full lap (each lap its own color)")}</option>
+              <option value="window">{t("Local window (only current lap colored)")}</option>
             </select>
           </label>
 
           {style.viewMode === 'window' && (
             <>
-              <span className="field__hint">
-                Centers on your current position and shows a band of track around it -- only the current lap is colored, so you can see at a glance whether you're faster or slower than previous laps right here.
-              </span>
+              <span className="field__hint">{t("Centers on your current position and shows a band of track around it -- only the current lap is colored, so you can see at a glance whether you're faster or slower than previous laps right here.")}</span>
 
               <label className="field">
-                <span>Window size (±{style.windowMeters}m)</span>
+                <span>{t("Window size (±")}{style.windowMeters}{t("m)")}</span>
                 <input
                   type="range"
                   min={10}
@@ -1946,7 +1818,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               </label>
 
               <label className="field">
-                <span>Reference lap color</span>
+                <span>{t("Reference lap color")}</span>
                 <input
                   type="color"
                   value={style.referenceLapColor}
@@ -1955,7 +1827,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               </label>
 
               <label className="field">
-                <span>Reference lap opacity ({style.referenceLapOpacity.toFixed(2)})</span>
+                <span>{t("Reference lap opacity (")}{style.referenceLapOpacity.toFixed(2)})</span>
                 <input
                   type="range"
                   min={0.1}
@@ -1969,19 +1841,19 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           )}
 
           <label className="field">
-            <span>Unit</span>
+            <span>{t("Unit")}</span>
             <select
               value={style.unit}
               onChange={(e) => updateWidget(selected.id, { style: { ...style, unit: e.target.value as SpeedUnit } })}
             >
-              <option value="kmh">km/h</option>
-              <option value="mph">mph</option>
-              <option value="kn">knots</option>
+              <option value="kmh">{t("km/h")}</option>
+              <option value="mph">{t("mph")}</option>
+              <option value="kn">{t("knots")}</option>
             </select>
           </label>
 
           <label className="field">
-            <span>Laps shown ({style.maxLapsShown})</span>
+            <span>{t("Laps shown (")}{style.maxLapsShown})</span>
             <input
               type="range"
               min={1}
@@ -1998,7 +1870,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               checked={style.showCurrentLap}
               onChange={(e) => updateWidget(selected.id, { style: { ...style, showCurrentLap: e.target.checked } })}
             />
-            <span>Show current (in-progress) lap live</span>
+            <span>{t("Show current (in-progress) lap live")}</span>
           </label>
 
           {style.showCurrentLap && (
@@ -2008,12 +1880,12 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
                 checked={style.highlightCurrentLap}
                 onChange={(e) => updateWidget(selected.id, { style: { ...style, highlightCurrentLap: e.target.checked } })}
               />
-              <span>Highlight current lap (thicker line)</span>
+              <span>{t("Highlight current lap (thicker line)")}</span>
             </label>
           )}
 
           <label className="field">
-            <span>Line width ({style.lineWidth.toFixed(1)}px)</span>
+            <span>{t("Line width (")}{style.lineWidth.toFixed(1)}{t("px)")}</span>
             <input
               type="range"
               min={1}
@@ -2025,7 +1897,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Color palette ({style.colorSeed}°)</span>
+            <span>{t("Color palette (")}{style.colorSeed}°)</span>
             <input
               type="range"
               min={0}
@@ -2035,10 +1907,10 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               onChange={(e) => updateWidget(selected.id, { style: { ...style, colorSeed: Number(e.target.value) } })}
             />
           </label>
-          <span className="field__hint">Each lap gets its own stable color automatically -- this shifts the whole palette if the defaults clash with your footage.</span>
+          <span className="field__hint">{t("Each lap gets its own stable color automatically -- this shifts the whole palette if the defaults clash with your footage.")}</span>
 
           <label className="field">
-            <span>Grid color</span>
+            <span>{t("Grid color")}</span>
             <input
               type="color"
               value={style.gridColor}
@@ -2047,7 +1919,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Axis label color</span>
+            <span>{t("Axis label color")}</span>
             <input
               type="color"
               value={style.axisLabelColor}
@@ -2056,7 +1928,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Background color</span>
+            <span>{t("Background color")}</span>
             <input
               type="color"
               value={style.backgroundColor}
@@ -2065,7 +1937,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Background opacity ({style.backgroundOpacity.toFixed(2)})</span>
+            <span>{t("Background opacity (")}{style.backgroundOpacity.toFixed(2)})</span>
             <input
               type="range"
               min={0}
@@ -2077,7 +1949,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Corner radius ({style.cornerRadius}px)</span>
+            <span>{t("Corner radius (")}{style.cornerRadius}{t("px)")}</span>
             <input
               type="range"
               min={0}
@@ -2089,7 +1961,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Rotation ({selected.rotation}°)</span>
+            <span>{t("Rotation (")}{selected.rotation}°)</span>
             <input
               type="range"
               min={-180}
@@ -2108,19 +1980,18 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
         return (
         <div className="property-panel__section">
           <div className="property-panel__header">
-            <span>G-Force Diagram style</span>
-            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>
-              Delete
-            </button>
+            <span>{t("G-Force Diagram style")}</span>
+            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>{t("Delete")}</button>
           </div>
 
-          <span className="field__hint">
-            GPS turns and speed changes help orient the GoPro accelerometer. Right turns move the dot right,
-            acceleration moves it up and braking moves it down.
-          </span>
+          <span className="field__hint">{t(imported?.telemetry.sources?.gSource === 'gps'
+            ? 'Estimated from speed and heading changes. GPS noise can affect the result.'
+            : imported?.telemetry.sources?.gSource === 'recorded'
+              ? 'Using lateral and longitudinal G recorded in the VBO file.'
+              : "GPS turns and speed changes help orient the GoPro accelerometer. Right turns move the dot right, acceleration moves it up and braking moves it down.")}</span>
 
           <label className="field">
-            <span>Max G (grid radius)</span>
+            <span>{t("Max G (grid radius)")}</span>
             <input
               type="range"
               min={0.5}
@@ -2132,7 +2003,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Trail duration ({(style.trailDurationMs / 1000).toFixed(1)}s)</span>
+            <span>{t("Trail duration (")}{(style.trailDurationMs / 1000).toFixed(1)}{t("s)")}</span>
             <input
               type="range"
               min={0}
@@ -2144,7 +2015,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Smoothing ({style.smoothingMs}ms)</span>
+            <span>{t("Smoothing (")}{style.smoothingMs}{t("ms)")}</span>
             <input
               type="range"
               min={0}
@@ -2156,12 +2027,12 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Dot color</span>
+            <span>{t("Dot color")}</span>
             <input type="color" value={style.dotColor} onChange={(e) => updateWidget(selected.id, { style: { ...style, dotColor: e.target.value } })} />
           </label>
 
           <label className="field">
-            <span>Dot radius ({style.dotRadius}px)</span>
+            <span>{t("Dot radius (")}{style.dotRadius}{t("px)")}</span>
             <input
               type="range"
               min={2}
@@ -2173,17 +2044,17 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Trail color</span>
+            <span>{t("Trail color")}</span>
             <input type="color" value={style.trailColor} onChange={(e) => updateWidget(selected.id, { style: { ...style, trailColor: e.target.value } })} />
           </label>
 
           <label className="field">
-            <span>Ring color</span>
+            <span>{t("Ring color")}</span>
             <input type="color" value={style.ringColor} onChange={(e) => updateWidget(selected.id, { style: { ...style, ringColor: e.target.value } })} />
           </label>
 
           <label className="field">
-            <span>Ring opacity ({style.ringOpacity.toFixed(2)})</span>
+            <span>{t("Ring opacity (")}{style.ringOpacity.toFixed(2)})</span>
             <input
               type="range"
               min={0}
@@ -2195,7 +2066,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Axis label color</span>
+            <span>{t("Axis label color")}</span>
             <input
               type="color"
               value={style.axisLabelColor}
@@ -2209,7 +2080,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               checked={style.showAxisLabels}
               onChange={(e) => updateWidget(selected.id, { style: { ...style, showAxisLabels: e.target.checked } })}
             />
-            <span>Show ACCEL/BRAKE/LEFT/RIGHT labels</span>
+            <span>{t("Show ACCEL/BRAKE/LEFT/RIGHT labels")}</span>
           </label>
 
           <label className="field field--checkbox">
@@ -2218,11 +2089,11 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               checked={style.showValueReadout}
               onChange={(e) => updateWidget(selected.id, { style: { ...style, showValueReadout: e.target.checked } })}
             />
-            <span>Show numeric G readout</span>
+            <span>{t("Show numeric G readout")}</span>
           </label>
 
           <label className="field">
-            <span>Readout color</span>
+            <span>{t("Readout color")}</span>
             <input
               type="color"
               value={style.valueColor}
@@ -2231,7 +2102,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Background color</span>
+            <span>{t("Background color")}</span>
             <input
               type="color"
               value={style.backgroundColor}
@@ -2240,7 +2111,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Background opacity ({style.backgroundOpacity.toFixed(2)})</span>
+            <span>{t("Background opacity (")}{style.backgroundOpacity.toFixed(2)})</span>
             <input
               type="range"
               min={0}
@@ -2252,7 +2123,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Corner radius ({style.cornerRadius}px)</span>
+            <span>{t("Corner radius (")}{style.cornerRadius}{t("px)")}</span>
             <input
               type="range"
               min={0}
@@ -2263,21 +2134,21 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
             />
           </label>
 
+          {imported?.telemetry.sources && imported.telemetry.sources.gSource !== 'camera' ?
+            <span className="field__hint">{t(imported.telemetry.sources.gSource === 'recorded' ? 'VBO G channels' : 'GPS estimate')}</span> : <>
           <label className="field field--checkbox">
             <input
               type="checkbox"
               checked={style.useManualAxes}
               onChange={(e) => updateWidget(selected.id, { style: { ...style, useManualAxes: e.target.checked } })}
             />
-            <span>Use manual axis mapping</span>
+            <span>{t("Use manual axis mapping")}</span>
           </label>
 
           {!style.useManualAxes && calibration && (
-            <span className="field__hint">
-              Lateral {calibration.lateralSign < 0 ? '−' : '+'}{AXIS_LABELS[calibration.lateralAxis]},
-              longitudinal {calibration.longitudinalSign < 0 ? '−' : '+'}{AXIS_LABELS[calibration.longitudinalAxis]}.
-              {!calibration.lateralReliable && ' Check left and right on a known turn.'}
-              {!calibration.longitudinalReliable && ' Check acceleration and braking on a straight.'}
+            <span className="field__hint">{t("Lateral")} {calibration.lateralSign < 0 ? '−' : '+'}{t(AXIS_LABELS[calibration.lateralAxis])}{t(", longitudinal")} {calibration.longitudinalSign < 0 ? '−' : '+'}{t(AXIS_LABELS[calibration.longitudinalAxis])}.
+              {!calibration.lateralReliable && " " + t("Check left and right on a known turn.")}
+              {!calibration.longitudinalReliable && " " + t("Check acceleration and braking on a straight.")}
             </span>
           )}
           {style.useManualAxes && (
@@ -2297,12 +2168,13 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
             <label className="field field--checkbox">
               <input type="checkbox" checked={style.lateralInverted}
                 onChange={(e) => updateWidget(selected.id, { style: { ...style, lateralInverted: e.target.checked } })} />
-              <span>Invert lateral</span>
+              <span>{t("Invert lateral")}</span>
             </label>
           )}
 
+          </>}
           <label className="field">
-            <span>Rotation ({selected.rotation}°)</span>
+            <span>{t("Rotation (")}{selected.rotation}°)</span>
             <input
               type="range"
               min={-180}
@@ -2321,40 +2193,34 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
         return (
         <div className="property-panel__section">
           <div className="property-panel__header">
-            <span>Roll/Lean Angle style</span>
-            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>
-              Delete
-            </button>
+            <span>{t("Roll/Lean Angle style")}</span>
+            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>{t("Delete")}</button>
           </div>
 
-          <span className="field__hint">
-            Body roll (car) / lean angle (motorcycle) from the gravity-vector sensor when your camera/firmware records one,
-            otherwise estimated from the raw accelerometer's own tilt (reads exaggerated during hard cornering -- a real
-            limitation of accelerometer-only tilt sensing, not a bug).
-          </span>
+          <span className="field__hint">{t("Body roll (car) / lean angle (motorcycle) from the gravity-vector sensor when your camera/firmware records one, otherwise estimated from the raw accelerometer's own tilt (reads exaggerated during hard cornering -- a real limitation of accelerometer-only tilt sensing, not a bug).")}</span>
 
           <label className="field">
-            <span>Label</span>
+            <span>{t("Label")}</span>
             <input type="text" value={style.label} onChange={(e) => updateWidget(selected.id, { style: { ...style, label: e.target.value } })} />
           </label>
 
           <label className="field">
-            <span>Label color</span>
+            <span>{t("Label color")}</span>
             <input type="color" value={style.labelColor} onChange={(e) => updateWidget(selected.id, { style: { ...style, labelColor: e.target.value } })} />
           </label>
 
           <label className="field">
-            <span>Text color</span>
+            <span>{t("Text color")}</span>
             <input type="color" value={style.color} onChange={(e) => updateWidget(selected.id, { style: { ...style, color: e.target.value } })} />
           </label>
 
           <label className="field">
-            <span>Bar color</span>
+            <span>{t("Bar color")}</span>
             <input type="color" value={style.barColor} onChange={(e) => updateWidget(selected.id, { style: { ...style, barColor: e.target.value } })} />
           </label>
 
           <label className="field">
-            <span>Bar scale (±{style.maxAngleScale}°)</span>
+            <span>{t("Bar scale (±")}{style.maxAngleScale}°)</span>
             <input
               type="range"
               min={10}
@@ -2366,7 +2232,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Smoothing ({style.smoothingMs}ms)</span>
+            <span>{t("Smoothing (")}{style.smoothingMs}{t("ms)")}</span>
             <input
               type="range"
               min={0}
@@ -2383,11 +2249,11 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               checked={style.showAccuracyCaveat}
               onChange={(e) => updateWidget(selected.id, { style: { ...style, showAccuracyCaveat: e.target.checked } })}
             />
-            <span>Show accuracy note when estimated (no gravity sensor)</span>
+            <span>{t("Show accuracy note when estimated (no gravity sensor)")}</span>
           </label>
 
           <label className="field">
-            <span>Text outline ({style.textOutlineWidth}px)</span>
+            <span>{t("Text outline (")}{style.textOutlineWidth}{t("px)")}</span>
             <input
               type="range"
               min={0}
@@ -2400,7 +2266,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
 
           {style.textOutlineWidth > 0 && (
             <label className="field">
-              <span>Outline color</span>
+              <span>{t("Outline color")}</span>
               <input
                 type="color"
                 value={style.textOutlineColor}
@@ -2410,7 +2276,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           )}
 
           <label className="field">
-            <span>Background color</span>
+            <span>{t("Background color")}</span>
             <input
               type="color"
               value={style.backgroundColor}
@@ -2419,7 +2285,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Background opacity ({style.backgroundOpacity.toFixed(2)})</span>
+            <span>{t("Background opacity (")}{style.backgroundOpacity.toFixed(2)})</span>
             <input
               type="range"
               min={0}
@@ -2431,7 +2297,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Corner radius ({style.cornerRadius}px)</span>
+            <span>{t("Corner radius (")}{style.cornerRadius}{t("px)")}</span>
             <input
               type="range"
               min={0}
@@ -2448,7 +2314,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               checked={style.useManualAxes}
               onChange={(e) => updateWidget(selected.id, { style: { ...style, useManualAxes: e.target.checked } })}
             />
-            <span>Use manual axis mapping</span>
+            <span>{t("Use manual axis mapping")}</span>
           </label>
 
           {style.useManualAxes && (
@@ -2466,7 +2332,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           )}
 
           <label className="field">
-            <span>Rotation ({selected.rotation}°)</span>
+            <span>{t("Rotation (")}{selected.rotation}°)</span>
             <input
               type="range"
               min={-180}
@@ -2485,25 +2351,19 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
         return (
         <div className="property-panel__section">
           <div className="property-panel__header">
-            <span>Session Summary style</span>
-            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>
-              Delete
-            </button>
+            <span>{t("Session Summary style")}</span>
+            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>{t("Delete")}</button>
           </div>
 
-          <span className="field__hint">
-            An end-of-session recap card -- only visible in the final stretch of the (trimmed) video, fading + sliding
-            into place. Best lap, best sectors, total laps, top/average speed, distance, and duration, all resolved as
-            of wherever it's showing.
-          </span>
+          <span className="field__hint">{t("An end-of-session recap card -- only visible in the final stretch of the (trimmed) video, fading + sliding into place. Best lap, best sectors, total laps, top/average speed, distance, and duration, all resolved as of wherever it's showing.")}</span>
 
           <label className="field">
-            <span>Title</span>
+            <span>{t("Title")}</span>
             <input type="text" value={style.title} onChange={(e) => updateWidget(selected.id, { style: { ...style, title: e.target.value } })} />
           </label>
 
           <label className="field">
-            <span>Show in last ({style.showLastSeconds}s)</span>
+            <span>{t("Show in last (")}{style.showLastSeconds}{t("s)")}</span>
             <input
               type="range"
               min={2}
@@ -2513,10 +2373,10 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               onChange={(e) => updateWidget(selected.id, { style: { ...style, showLastSeconds: Number(e.target.value) } })}
             />
           </label>
-          <span className="field__hint">Counts back from the end of your trim, not the source file's own end.</span>
+          <span className="field__hint">{t("Counts back from the end of your trim, not the source file's own end.")}</span>
 
           <label className="field">
-            <span>Opening animation ({style.animationDurationMs}ms)</span>
+            <span>{t("Opening animation (")}{style.animationDurationMs}{t("ms)")}</span>
             <input
               type="range"
               min={0}
@@ -2528,31 +2388,31 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Speed unit</span>
+            <span>{t("Speed unit")}</span>
             <select value={style.unit} onChange={(e) => updateWidget(selected.id, { style: { ...style, unit: e.target.value as SpeedUnit } })}>
-              <option value="kmh">km/h</option>
-              <option value="mph">mph</option>
-              <option value="kn">knots</option>
+              <option value="kmh">{t("km/h")}</option>
+              <option value="mph">{t("mph")}</option>
+              <option value="kn">{t("knots")}</option>
             </select>
           </label>
 
           <label className="field">
-            <span>Text color</span>
+            <span>{t("Text color")}</span>
             <input type="color" value={style.color} onChange={(e) => updateWidget(selected.id, { style: { ...style, color: e.target.value } })} />
           </label>
 
           <label className="field">
-            <span>Label color</span>
+            <span>{t("Label color")}</span>
             <input type="color" value={style.labelColor} onChange={(e) => updateWidget(selected.id, { style: { ...style, labelColor: e.target.value } })} />
           </label>
 
           <label className="field">
-            <span>Accent color (title)</span>
+            <span>{t("Accent color (title)")}</span>
             <input type="color" value={style.accentColor} onChange={(e) => updateWidget(selected.id, { style: { ...style, accentColor: e.target.value } })} />
           </label>
 
           <label className="field">
-            <span>Text outline ({style.textOutlineWidth}px)</span>
+            <span>{t("Text outline (")}{style.textOutlineWidth}{t("px)")}</span>
             <input
               type="range"
               min={0}
@@ -2565,7 +2425,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
 
           {style.textOutlineWidth > 0 && (
             <label className="field">
-              <span>Outline color</span>
+              <span>{t("Outline color")}</span>
               <input
                 type="color"
                 value={style.textOutlineColor}
@@ -2575,7 +2435,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           )}
 
           <label className="field">
-            <span>Background color</span>
+            <span>{t("Background color")}</span>
             <input
               type="color"
               value={style.backgroundColor}
@@ -2584,7 +2444,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Background opacity ({style.backgroundOpacity.toFixed(2)})</span>
+            <span>{t("Background opacity (")}{style.backgroundOpacity.toFixed(2)})</span>
             <input
               type="range"
               min={0}
@@ -2596,7 +2456,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Corner radius ({style.cornerRadius}px)</span>
+            <span>{t("Corner radius (")}{style.cornerRadius}{t("px)")}</span>
             <input
               type="range"
               min={0}
@@ -2608,7 +2468,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Rotation ({selected.rotation}°)</span>
+            <span>{t("Rotation (")}{selected.rotation}°)</span>
             <input
               type="range"
               min={-180}
@@ -2627,24 +2487,19 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
         return (
         <div className="property-panel__section">
           <div className="property-panel__header">
-            <span>Lap Consistency style</span>
-            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>
-              Delete
-            </button>
+            <span>{t("Lap Consistency style")}</span>
+            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>{t("Delete")}</button>
           </div>
 
-          <span className="field__hint">
-            A bar per recently-completed lap -- taller bar means a relatively faster lap (scaled between
-            the shown laps' own fastest/slowest, not from zero), fastest lap highlighted in its own color.
-          </span>
+          <span className="field__hint">{t("A bar per recently-completed lap -- taller bar means a relatively faster lap (scaled between the shown laps' own fastest/slowest, not from zero), fastest lap highlighted in its own color.")}</span>
 
           <label className="field">
-            <span>Title</span>
+            <span>{t("Title")}</span>
             <input type="text" value={style.title} onChange={(e) => updateWidget(selected.id, { style: { ...style, title: e.target.value } })} />
           </label>
 
           <label className="field">
-            <span>Laps shown ({style.maxLapsShown})</span>
+            <span>{t("Laps shown (")}{style.maxLapsShown})</span>
             <input
               type="range"
               min={3}
@@ -2661,16 +2516,16 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               checked={style.showLapTimes}
               onChange={(e) => updateWidget(selected.id, { style: { ...style, showLapTimes: e.target.checked } })}
             />
-            <span>Show lap times above bars</span>
+            <span>{t("Show lap times above bars")}</span>
           </label>
 
           <label className="field">
-            <span>Bar color</span>
+            <span>{t("Bar color")}</span>
             <input type="color" value={style.barColor} onChange={(e) => updateWidget(selected.id, { style: { ...style, barColor: e.target.value } })} />
           </label>
 
           <label className="field">
-            <span>Fastest lap color</span>
+            <span>{t("Fastest lap color")}</span>
             <input
               type="color"
               value={style.bestLapColor}
@@ -2679,12 +2534,12 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Label color</span>
+            <span>{t("Label color")}</span>
             <input type="color" value={style.labelColor} onChange={(e) => updateWidget(selected.id, { style: { ...style, labelColor: e.target.value } })} />
           </label>
 
           <label className="field">
-            <span>Text outline ({style.textOutlineWidth}px)</span>
+            <span>{t("Text outline (")}{style.textOutlineWidth}{t("px)")}</span>
             <input
               type="range"
               min={0}
@@ -2697,7 +2552,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
 
           {style.textOutlineWidth > 0 && (
             <label className="field">
-              <span>Outline color</span>
+              <span>{t("Outline color")}</span>
               <input
                 type="color"
                 value={style.textOutlineColor}
@@ -2707,7 +2562,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           )}
 
           <label className="field">
-            <span>Background color</span>
+            <span>{t("Background color")}</span>
             <input
               type="color"
               value={style.backgroundColor}
@@ -2716,7 +2571,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Background opacity ({style.backgroundOpacity.toFixed(2)})</span>
+            <span>{t("Background opacity (")}{style.backgroundOpacity.toFixed(2)})</span>
             <input
               type="range"
               min={0}
@@ -2728,7 +2583,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Corner radius ({style.cornerRadius}px)</span>
+            <span>{t("Corner radius (")}{style.cornerRadius}{t("px)")}</span>
             <input
               type="range"
               min={0}
@@ -2740,7 +2595,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Rotation ({selected.rotation}°)</span>
+            <span>{t("Rotation (")}{selected.rotation}°)</span>
             <input
               type="range"
               min={-180}
@@ -2759,19 +2614,14 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
         return (
         <div className="property-panel__section">
           <div className="property-panel__header">
-            <span>Custom Text/Logo style</span>
-            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>
-              Delete
-            </button>
+            <span>{t("Custom Text/Logo style")}</span>
+            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>{t("Delete")}</button>
           </div>
 
-          <span className="field__hint">
-            Freeform text and/or an uploaded image -- a driver name, event title, or sponsor watermark,
-            not derived from telemetry. Image sits above the text when both are set.
-          </span>
+          <span className="field__hint">{t("Freeform text and/or an uploaded image -- a driver name, event title, or sponsor watermark, not derived from telemetry. Image sits above the text when both are set.")}</span>
 
           <label className="field">
-            <span>Text (multiple lines supported)</span>
+            <span>{t("Text (multiple lines supported)")}</span>
             <textarea
               rows={3}
               value={style.text}
@@ -2780,24 +2630,24 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Text align</span>
+            <span>{t("Text align")}</span>
             <select
               value={style.textAlign}
               onChange={(e) => updateWidget(selected.id, { style: { ...style, textAlign: e.target.value as 'left' | 'center' | 'right' } })}
             >
-              <option value="left">Left</option>
-              <option value="center">Center</option>
-              <option value="right">Right</option>
+              <option value="left">{t("Left")}</option>
+              <option value="center">{t("Center")}</option>
+              <option value="right">{t("Right")}</option>
             </select>
           </label>
 
           <label className="field">
-            <span>Text color</span>
+            <span>{t("Text color")}</span>
             <input type="color" value={style.textColor} onChange={(e) => updateWidget(selected.id, { style: { ...style, textColor: e.target.value } })} />
           </label>
 
           <label className="field">
-            <span>Text outline ({style.textOutlineWidth}px)</span>
+            <span>{t("Text outline (")}{style.textOutlineWidth}{t("px)")}</span>
             <input
               type="range"
               min={0}
@@ -2810,7 +2660,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
 
           {style.textOutlineWidth > 0 && (
             <label className="field">
-              <span>Outline color</span>
+              <span>{t("Outline color")}</span>
               <input
                 type="color"
                 value={style.textOutlineColor}
@@ -2820,7 +2670,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           )}
 
           <label className="field">
-            <span>Image</span>
+            <span>{t("Image")}</span>
             <input
               type="file"
               accept="image/*"
@@ -2835,12 +2685,10 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
           {style.imageDataUrl && (
             <>
-              <button className="property-panel__delete" onClick={() => updateWidget(selected.id, { style: { ...style, imageDataUrl: null } })}>
-                Remove image
-              </button>
+              <button className="property-panel__delete" onClick={() => updateWidget(selected.id, { style: { ...style, imageDataUrl: null } })}>{t("Remove image")}</button>
 
               <label className="field">
-                <span>Image scale ({style.imageScale.toFixed(2)}x)</span>
+                <span>{t("Image scale (")}{style.imageScale.toFixed(2)}{t("x)")}</span>
                 <input
                   type="range"
                   min={0.3}
@@ -2854,7 +2702,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           )}
 
           <label className="field">
-            <span>Background color</span>
+            <span>{t("Background color")}</span>
             <input
               type="color"
               value={style.backgroundColor}
@@ -2863,7 +2711,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Background opacity ({style.backgroundOpacity.toFixed(2)})</span>
+            <span>{t("Background opacity (")}{style.backgroundOpacity.toFixed(2)})</span>
             <input
               type="range"
               min={0}
@@ -2875,7 +2723,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Corner radius ({style.cornerRadius}px)</span>
+            <span>{t("Corner radius (")}{style.cornerRadius}{t("px)")}</span>
             <input
               type="range"
               min={0}
@@ -2887,7 +2735,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Rotation ({selected.rotation}°)</span>
+            <span>{t("Rotation (")}{selected.rotation}°)</span>
             <input
               type="range"
               min={-180}
@@ -2906,57 +2754,51 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
         return (
         <div className="property-panel__section">
           <div className="property-panel__header">
-            <span>Elevation style</span>
-            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>
-              Delete
-            </button>
+            <span>{t("Elevation style")}</span>
+            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>{t("Delete")}</button>
           </div>
 
-          <span className="field__hint">
-            Current altitude and/or a distance-based elevation profile for the whole session, from the GoPro's own GPS
-            altitude reading. Most useful for hillclimbs/rally -- a flat closed circuit will understandably look close
-            to a flat line.
-          </span>
+          <span className="field__hint">{t("Current altitude and/or a distance-based elevation profile for the whole session, from the GoPro's own GPS altitude reading. Most useful for hillclimbs/rally -- a flat closed circuit will understandably look close to a flat line.")}</span>
 
           <label className="field">
-            <span>Mode</span>
+            <span>{t("Mode")}</span>
             <select
               value={style.mode}
               onChange={(e) => updateWidget(selected.id, { style: { ...style, mode: e.target.value as 'readout' | 'graph' | 'both' } })}
             >
-              <option value="both">Readout + graph</option>
-              <option value="readout">Readout only</option>
-              <option value="graph">Graph only</option>
+              <option value="both">{t("Readout + graph")}</option>
+              <option value="readout">{t("Readout only")}</option>
+              <option value="graph">{t("Graph only")}</option>
             </select>
           </label>
 
           <label className="field">
-            <span>Unit</span>
+            <span>{t("Unit")}</span>
             <select value={style.unit} onChange={(e) => updateWidget(selected.id, { style: { ...style, unit: e.target.value as 'kmh' | 'mph' | 'kn' } })}>
-              <option value="kmh">Meters</option>
-              <option value="mph">Feet</option>
+              <option value="kmh">{t("Meters")}</option>
+              <option value="mph">{t("Feet")}</option>
             </select>
           </label>
 
           {style.mode !== 'graph' && (
             <>
               <label className="field">
-                <span>Label</span>
+                <span>{t("Label")}</span>
                 <input type="text" value={style.label} onChange={(e) => updateWidget(selected.id, { style: { ...style, label: e.target.value } })} />
               </label>
 
               <label className="field">
-                <span>Label color</span>
+                <span>{t("Label color")}</span>
                 <input type="color" value={style.labelColor} onChange={(e) => updateWidget(selected.id, { style: { ...style, labelColor: e.target.value } })} />
               </label>
 
               <label className="field">
-                <span>Value color</span>
+                <span>{t("Value color")}</span>
                 <input type="color" value={style.color} onChange={(e) => updateWidget(selected.id, { style: { ...style, color: e.target.value } })} />
               </label>
 
               <label className="field">
-                <span>Smoothing ({style.smoothingMs}ms)</span>
+                <span>{t("Smoothing (")}{style.smoothingMs}{t("ms)")}</span>
                 <input
                   type="range"
                   min={0}
@@ -2968,7 +2810,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               </label>
 
               <label className="field">
-                <span>Text outline ({style.textOutlineWidth}px)</span>
+                <span>{t("Text outline (")}{style.textOutlineWidth}{t("px)")}</span>
                 <input
                   type="range"
                   min={0}
@@ -2981,7 +2823,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
 
               {style.textOutlineWidth > 0 && (
                 <label className="field">
-                  <span>Outline color</span>
+                  <span>{t("Outline color")}</span>
                   <input
                     type="color"
                     value={style.textOutlineColor}
@@ -2995,7 +2837,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           {style.mode !== 'readout' && (
             <>
               <label className="field">
-                <span>Graph line color</span>
+                <span>{t("Graph line color")}</span>
                 <input
                   type="color"
                   value={style.graphLineColor}
@@ -3004,7 +2846,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               </label>
 
               <label className="field">
-                <span>Graph fill opacity ({style.graphFillOpacity.toFixed(2)})</span>
+                <span>{t("Graph fill opacity (")}{style.graphFillOpacity.toFixed(2)})</span>
                 <input
                   type="range"
                   min={0}
@@ -3016,12 +2858,12 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               </label>
 
               <label className="field">
-                <span>Grid color</span>
+                <span>{t("Grid color")}</span>
                 <input type="color" value={style.gridColor} onChange={(e) => updateWidget(selected.id, { style: { ...style, gridColor: e.target.value } })} />
               </label>
 
               <label className="field">
-                <span>Grid opacity ({style.gridOpacity.toFixed(2)})</span>
+                <span>{t("Grid opacity (")}{style.gridOpacity.toFixed(2)})</span>
                 <input
                   type="range"
                   min={0}
@@ -3035,7 +2877,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           )}
 
           <label className="field">
-            <span>Background color</span>
+            <span>{t("Background color")}</span>
             <input
               type="color"
               value={style.backgroundColor}
@@ -3044,7 +2886,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Background opacity ({style.backgroundOpacity.toFixed(2)})</span>
+            <span>{t("Background opacity (")}{style.backgroundOpacity.toFixed(2)})</span>
             <input
               type="range"
               min={0}
@@ -3056,7 +2898,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Corner radius ({style.cornerRadius}px)</span>
+            <span>{t("Corner radius (")}{style.cornerRadius}{t("px)")}</span>
             <input
               type="range"
               min={0}
@@ -3068,7 +2910,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Rotation ({selected.rotation}°)</span>
+            <span>{t("Rotation (")}{selected.rotation}°)</span>
             <input
               type="range"
               min={-180}
@@ -3087,39 +2929,37 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
         return (
         <div className="property-panel__section">
           <div className="property-panel__header">
-            <span>Distance style</span>
-            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>
-              Delete
-            </button>
+            <span>{t("Distance style")}</span>
+            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>{t("Delete")}</button>
           </div>
 
-          <span className="field__hint">Live total distance covered since the start of the recording.</span>
+          <span className="field__hint">{t("Live total distance covered since the start of the recording.")}</span>
 
           <label className="field">
-            <span>Unit</span>
+            <span>{t("Unit")}</span>
             <select value={style.unit} onChange={(e) => updateWidget(selected.id, { style: { ...style, unit: e.target.value as SpeedUnit } })}>
-              <option value="kmh">Kilometers</option>
-              <option value="mph">Miles</option>
+              <option value="kmh">{t("Kilometers")}</option>
+              <option value="mph">{t("Miles")}</option>
             </select>
           </label>
 
           <label className="field">
-            <span>Label</span>
+            <span>{t("Label")}</span>
             <input type="text" value={style.label} onChange={(e) => updateWidget(selected.id, { style: { ...style, label: e.target.value } })} />
           </label>
 
           <label className="field">
-            <span>Label color</span>
+            <span>{t("Label color")}</span>
             <input type="color" value={style.labelColor} onChange={(e) => updateWidget(selected.id, { style: { ...style, labelColor: e.target.value } })} />
           </label>
 
           <label className="field">
-            <span>Value color</span>
+            <span>{t("Value color")}</span>
             <input type="color" value={style.color} onChange={(e) => updateWidget(selected.id, { style: { ...style, color: e.target.value } })} />
           </label>
 
           <label className="field">
-            <span>Text outline ({style.textOutlineWidth}px)</span>
+            <span>{t("Text outline (")}{style.textOutlineWidth}{t("px)")}</span>
             <input
               type="range"
               min={0}
@@ -3132,7 +2972,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
 
           {style.textOutlineWidth > 0 && (
             <label className="field">
-              <span>Outline color</span>
+              <span>{t("Outline color")}</span>
               <input
                 type="color"
                 value={style.textOutlineColor}
@@ -3142,7 +2982,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           )}
 
           <label className="field">
-            <span>Background color</span>
+            <span>{t("Background color")}</span>
             <input
               type="color"
               value={style.backgroundColor}
@@ -3151,7 +2991,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Background opacity ({style.backgroundOpacity.toFixed(2)})</span>
+            <span>{t("Background opacity (")}{style.backgroundOpacity.toFixed(2)})</span>
             <input
               type="range"
               min={0}
@@ -3163,7 +3003,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Corner radius ({style.cornerRadius}px)</span>
+            <span>{t("Corner radius (")}{style.cornerRadius}{t("px)")}</span>
             <input
               type="range"
               min={0}
@@ -3175,7 +3015,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Rotation ({selected.rotation}°)</span>
+            <span>{t("Rotation (")}{selected.rotation}°)</span>
             <input
               type="range"
               min={-180}
@@ -3194,34 +3034,29 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
         return (
         <div className="property-panel__section">
           <div className="property-panel__header">
-            <span>Compass/Heading style</span>
-            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>
-              Delete
-            </button>
+            <span>{t("Compass/Heading style")}</span>
+            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>{t("Delete")}</button>
           </div>
 
-          <span className="field__hint">
-            Direction of travel from GPS course-over-ground -- GoPro cameras have no magnetometer, so this reads the
-            way you're moving, not which way the camera physically faces, and is meaningless while stationary.
-          </span>
+          <span className="field__hint">{t("Direction of travel from GPS course-over-ground -- GoPro cameras have no magnetometer, so this reads the way you're moving, not which way the camera physically faces, and is meaningless while stationary.")}</span>
 
           <label className="field">
-            <span>Label</span>
+            <span>{t("Label")}</span>
             <input type="text" value={style.label} onChange={(e) => updateWidget(selected.id, { style: { ...style, label: e.target.value } })} />
           </label>
 
           <label className="field">
-            <span>Label color</span>
+            <span>{t("Label color")}</span>
             <input type="color" value={style.labelColor} onChange={(e) => updateWidget(selected.id, { style: { ...style, labelColor: e.target.value } })} />
           </label>
 
           <label className="field">
-            <span>Value color</span>
+            <span>{t("Value color")}</span>
             <input type="color" value={style.color} onChange={(e) => updateWidget(selected.id, { style: { ...style, color: e.target.value } })} />
           </label>
 
           <label className="field">
-            <span>Smoothing ({style.smoothingMs}ms)</span>
+            <span>{t("Smoothing (")}{style.smoothingMs}{t("ms)")}</span>
             <input
               type="range"
               min={0}
@@ -3233,7 +3068,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Text outline ({style.textOutlineWidth}px)</span>
+            <span>{t("Text outline (")}{style.textOutlineWidth}{t("px)")}</span>
             <input
               type="range"
               min={0}
@@ -3246,7 +3081,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
 
           {style.textOutlineWidth > 0 && (
             <label className="field">
-              <span>Outline color</span>
+              <span>{t("Outline color")}</span>
               <input
                 type="color"
                 value={style.textOutlineColor}
@@ -3256,7 +3091,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           )}
 
           <label className="field">
-            <span>Background color</span>
+            <span>{t("Background color")}</span>
             <input
               type="color"
               value={style.backgroundColor}
@@ -3265,7 +3100,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Background opacity ({style.backgroundOpacity.toFixed(2)})</span>
+            <span>{t("Background opacity (")}{style.backgroundOpacity.toFixed(2)})</span>
             <input
               type="range"
               min={0}
@@ -3277,7 +3112,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Corner radius ({style.cornerRadius}px)</span>
+            <span>{t("Corner radius (")}{style.cornerRadius}{t("px)")}</span>
             <input
               type="range"
               min={0}
@@ -3289,7 +3124,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Rotation ({selected.rotation}°)</span>
+            <span>{t("Rotation (")}{selected.rotation}°)</span>
             <input
               type="range"
               min={-180}
@@ -3309,28 +3144,23 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
         return (
         <div className="property-panel__section">
           <div className="property-panel__header">
-            <span>Acceleration Timer style</span>
-            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>
-              Delete
-            </button>
+            <span>{t("Acceleration Timer style")}</span>
+            <button className="property-panel__delete" onClick={() => removeWidget(selected.id)}>{t("Delete")}</button>
           </div>
 
-          <span className="field__hint">
-            Dragy-style launch timer: auto-detects a genuine stop followed by acceleration, then times how long it
-            takes to reach each target speed below, plus keeps a session-best per target.
-          </span>
+          <span className="field__hint">{t("Dragy-style launch timer: auto-detects a genuine stop followed by acceleration, then times how long it takes to reach each target speed below, plus keeps a session-best per target.")}</span>
 
           <label className="field">
-            <span>Unit</span>
+            <span>{t("Unit")}</span>
             <select value={style.unit} onChange={(e) => updateWidget(selected.id, { style: { ...style, unit: e.target.value as SpeedUnit } })}>
-              <option value="kmh">km/h</option>
-              <option value="mph">mph</option>
-              <option value="kn">knots</option>
+              <option value="kmh">{t("km/h")}</option>
+              <option value="mph">{t("mph")}</option>
+              <option value="kn">{t("knots")}</option>
             </select>
           </label>
 
           <div className="field">
-            <span>Target speeds ({unitLabel})</span>
+            <span>{t("Target speeds (")}{unitLabel})</span>
             {style.targetSpeedsMps.map((targetMps, i) => (
               <div key={i} className="field__row">
                 <input
@@ -3349,9 +3179,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
                     const next = style.targetSpeedsMps.filter((_, idx) => idx !== i)
                     updateWidget(selected.id, { style: { ...style, targetSpeedsMps: next } })
                   }}
-                >
-                  Remove
-                </button>
+                >{t("Remove")}</button>
               </div>
             ))}
             <button
@@ -3360,13 +3188,11 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
                 const last = style.targetSpeedsMps[style.targetSpeedsMps.length - 1] ?? convertToMps(40, style.unit)
                 updateWidget(selected.id, { style: { ...style, targetSpeedsMps: [...style.targetSpeedsMps, last + convertToMps(20, style.unit)] } })
               }}
-            >
-              + Add target speed
-            </button>
+            >{t("+ Add target speed")}</button>
           </div>
 
           <label className="field">
-            <span>Stationary threshold ({Math.round(convertSpeed(style.stationaryThresholdMps, style.unit))} {unitLabel})</span>
+            <span>{t("Stationary threshold (")}{Math.round(convertSpeed(style.stationaryThresholdMps, style.unit))} {unitLabel})</span>
             <input
               type="range"
               min={1}
@@ -3375,14 +3201,11 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               value={Math.round(convertSpeed(style.stationaryThresholdMps, style.unit))}
               onChange={(e) => updateWidget(selected.id, { style: { ...style, stationaryThresholdMps: convertToMps(Number(e.target.value), style.unit) } })}
             />
-            <span className="field__hint">
-              At or under this speed counts as "stopped" -- raise it if a slow corner on your track is close enough
-              to a stop to falsely trigger a launch, lower it if GPS noise at a real standstill reads above it.
-            </span>
+            <span className="field__hint">{t("At or under this speed counts as \"stopped\" -- raise it if a slow corner on your track is close enough to a stop to falsely trigger a launch, lower it if GPS noise at a real standstill reads above it.")}</span>
           </label>
 
           <label className="field">
-            <span>Min stop duration ({style.minStationaryMs}ms)</span>
+            <span>{t("Min stop duration (")}{style.minStationaryMs}{t("ms)")}</span>
             <input
               type="range"
               min={100}
@@ -3394,7 +3217,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Label</span>
+            <span>{t("Label")}</span>
             <input type="text" value={style.label} onChange={(e) => updateWidget(selected.id, { style: { ...style, label: e.target.value } })} />
           </label>
 
@@ -3404,28 +3227,28 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               checked={style.showBest}
               onChange={(e) => updateWidget(selected.id, { style: { ...style, showBest: e.target.checked } })}
             />
-            <span>Show session-best (PB) alongside current run</span>
+            <span>{t("Show session-best (PB) alongside current run")}</span>
           </label>
 
           <label className="field">
-            <span>Label color</span>
+            <span>{t("Label color")}</span>
             <input type="color" value={style.labelColor} onChange={(e) => updateWidget(selected.id, { style: { ...style, labelColor: e.target.value } })} />
           </label>
 
           <label className="field">
-            <span>Value color</span>
+            <span>{t("Value color")}</span>
             <input type="color" value={style.color} onChange={(e) => updateWidget(selected.id, { style: { ...style, color: e.target.value } })} />
           </label>
 
           {style.showBest && (
             <label className="field">
-              <span>Best (PB) color</span>
+              <span>{t("Best (PB) color")}</span>
               <input type="color" value={style.bestColor} onChange={(e) => updateWidget(selected.id, { style: { ...style, bestColor: e.target.value } })} />
             </label>
           )}
 
           <label className="field">
-            <span>Text outline ({style.textOutlineWidth}px)</span>
+            <span>{t("Text outline (")}{style.textOutlineWidth}{t("px)")}</span>
             <input
               type="range"
               min={0}
@@ -3438,7 +3261,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
 
           {style.textOutlineWidth > 0 && (
             <label className="field">
-              <span>Outline color</span>
+              <span>{t("Outline color")}</span>
               <input
                 type="color"
                 value={style.textOutlineColor}
@@ -3448,7 +3271,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           )}
 
           <label className="field">
-            <span>Background color</span>
+            <span>{t("Background color")}</span>
             <input
               type="color"
               value={style.backgroundColor}
@@ -3457,7 +3280,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Background opacity ({style.backgroundOpacity.toFixed(2)})</span>
+            <span>{t("Background opacity (")}{style.backgroundOpacity.toFixed(2)})</span>
             <input
               type="range"
               min={0}
@@ -3469,7 +3292,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Corner radius ({style.cornerRadius}px)</span>
+            <span>{t("Corner radius (")}{style.cornerRadius}{t("px)")}</span>
             <input
               type="range"
               min={0}
@@ -3481,7 +3304,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           </label>
 
           <label className="field">
-            <span>Rotation ({selected.rotation}°)</span>
+            <span>{t("Rotation (")}{selected.rotation}°)</span>
             <input
               type="range"
               min={-180}

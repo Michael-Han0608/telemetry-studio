@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { CSSProperties, RefObject, useEffect, useRef, useState } from 'react'
 import { toAppVideoUrl } from '@shared/fileUrl'
 import { clipIndexAtGlobalMs, localMsWithinClip } from '@shared/timeline/clipTiming'
@@ -314,7 +315,7 @@ function VideoPlayer({ videoRef, style, playerApiRef }: Props): React.JSX.Elemen
       console.error('[video] error event for src:', srcPath, 'code:', code, mediaError?.message)
 
       if (!isFormatError(code)) {
-        setErrorMessage(mediaError ? (MEDIA_ERROR_MESSAGES[code] ?? `Video error (code ${code}).`) : 'Unknown video error.')
+        setErrorMessage(mediaError ? (MEDIA_ERROR_MESSAGES[code] ?? `${t("Video error")} (${code})`) : t("Unknown video error."))
         setLoadState('error')
         return
       }
@@ -325,7 +326,7 @@ function VideoPlayer({ videoRef, style, playerApiRef }: Props): React.JSX.Elemen
       if (next === null) {
         // Every tier (LRV if any, remux, real transcode) has been tried and none of them played --
         // nothing left to try.
-        setErrorMessage(mediaError ? (MEDIA_ERROR_MESSAGES[code] ?? `Video error (code ${code}).`) : 'Unknown video error.')
+        setErrorMessage(mediaError ? (MEDIA_ERROR_MESSAGES[code] ?? `${t("Video error")} (${code})`) : t("Unknown video error."))
         setLoadState('error')
         return
       }
@@ -358,7 +359,7 @@ function VideoPlayer({ videoRef, style, playerApiRef }: Props): React.JSX.Elemen
           if (generationAtScheduling !== generationRef.current) return
           console.error('[video] preview proxy fallback failed:', err)
           setErrorMessage(
-            `Native preview isn't supported for this file, and generating a compatible preview also failed: ${
+            `${t("Could not play this file or generate a compatible preview.")} ${
               err instanceof Error ? err.message : String(err)
             }`
           )
@@ -399,19 +400,16 @@ function VideoPlayer({ videoRef, style, playerApiRef }: Props): React.JSX.Elemen
         playsInline
       />
       {loadState === 'loading' && (
-        <div className="video-stage__status" style={style}>
-          Loading preview…
-        </div>
+        <div className="video-stage__status" style={style}>{t("Loading preview…")}</div>
       )}
       {loadState === 'transcoding' && (
-        <div className="video-stage__status video-stage__status--warning" style={style}>
-          Native preview isn't supported for this file — preparing a compatible preview…{' '}
+        <div className="video-stage__status video-stage__status--warning" style={style}>{t("Native preview isn't supported for this file — preparing a compatible preview…")}{' '}
           {Math.round(transcodeProgress * 100)}%
         </div>
       )}
       {loadState === 'error' && (
         <div className="video-stage__status video-stage__status--error" style={style}>
-          {errorMessage}
+          {errorMessage && t(errorMessage)}
         </div>
       )}
     </>

@@ -1,9 +1,11 @@
 # Telemetry Studio
 
-A desktop editor for burning GoPro telemetry (GPS, speed, lean angle, G-forces, lap/sector
-timing…) directly into your video as a rendered overlay. No cloud upload, no subscription!! Import
-one or more GoPro clips, drag widgets onto the frame, and export a finished MP4 with everything
-baked in.
+A local desktop editor for overlaying telemetry on video. Import GoPro footage or pair a
+standard MP4/MOV with a VBO recording, position the widgets, and export an MP4 or a
+transparent HUD for compositing. Switch between English and Simplified Chinese on the
+welcome screen or in the editor.
+
+[简体中文使用说明 · 外部遥测、同步和工程恢复](docs/external-telemetry.zh-CN.md)
 
 Built with Electron, React, and TypeScript. Runs on Windows, macOS, and Linux.
 
@@ -19,6 +21,14 @@ Shows the GPS track, sector timer, timing tower, delta time, apex speed callout,
 speedometer widgets running together over real footage.
 
 ## Features
+
+- **External telemetry** — choose Video + VBO for ordinary footage, or open Sources in a
+  GoPro project. Choose GPS and G-force sources, inspect coverage and gaps, match speed
+  traces or align by hand, then correct drift over the recording. The project keeps the
+  camera track and parsed log so that alignment stays editable.
+- **Recoverable saves** — keep the .gpo, its .previous backup and matching .telemetry.json
+  files together. New saves verify data identity on load. If the current save fails to open,
+  the app can offer the last readable backup. Source videos still need to be available.
 
 - **Multi-clip import** — select every part of a chapter-split GoPro recording
   (`GH010230.MP4`, `GH020230.MP4`, ...) at once; they're stitched into a single timeline with
@@ -234,11 +244,9 @@ Lap/sector-dependent widgets all key off the single start/finish point you place
 
 ## Requirements
 
-- Real GoPro footage with embedded GPMF telemetry (GPS is required! ; the G-Force
-  and Roll/Lean widgets need the accelerometer/gyroscope streams present on Hero5 and later; the
-  gravity-vector stream used for the most accurate roll reading is only present on newer cameras —
-  older footage automatically falls back to an accelerometer-tilt estimate, see
-  [Known limitations](#known-limitations)).
+- For camera telemetry, use GoPro footage with embedded GPMF. For external telemetry,
+  choose Video + VBO and pair playable MP4/MOV footage with one VBO log containing time,
+  position and speed. Roll/lean needs camera inertial data. GPS-derived G is an estimate.
 - Windows 10+, macOS 11+, or a recent Linux desktop.
 
 ## Installing

@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 interface Props {
   isOpen: boolean
   onClose: () => void
@@ -16,6 +17,7 @@ const SHORTCUTS: { keys: string[]; description: string }[] = [
 ]
 
 const GETTING_STARTED_STEPS: string[] = [
+  'Use Video + VBO for other MP4/MOV videos. Choose Sources to align an external recording.',
   'Import your GoPro clip(s) from the welcome screen or File → Import. Select every chapter-split part of one recording (GH010230.MP4, GH020230.MP4, ...) together and they’re stitched into a single continuous timeline.',
   'Add widgets from the Widgets tab (right panel), then drag, resize, and rotate them directly on the video frame.',
   'Set your start/finish line (Widgets tab): scrub to the exact frame you cross the line, then click "Set at current position" — this powers every lap/sector-timing widget at once.',
@@ -32,30 +34,30 @@ function ShortcutsHelpModal({ isOpen, onClose }: Props): React.JSX.Element | nul
     <div className="whats-new__overlay" onMouseDown={onClose}>
       <div className="whats-new__panel" onMouseDown={(e) => e.stopPropagation()}>
         <div className="whats-new__header">
-          <span>Keyboard Shortcuts &amp; Getting Started</span>
-          <button className="whats-new__close" onClick={onClose} aria-label="Close">
+          <span>{t("Keyboard Shortcuts & Getting Started")}</span>
+          <button className="whats-new__close" onClick={onClose} aria-label={t("Close")}>
             ×
           </button>
         </div>
         <div className="whats-new__scroll">
           <div className="whats-new__body">
-            <h2>Keyboard Shortcuts</h2>
+            <h2>{t("Keyboard Shortcuts")}</h2>
             <div className="shortcuts-list">
               {SHORTCUTS.map((row, i) => (
                 <div className="shortcuts-list__row" key={i}>
                   <span className="shortcuts-list__keys">
                     {row.keys.map((k, j) => (
-                      <kbd key={j}>{k}</kbd>
+                      <kbd key={j}>{t(k)}</kbd>
                     ))}
                   </span>
-                  <span className="shortcuts-list__desc">{row.description}</span>
+                  <span className="shortcuts-list__desc">{t(row.description)}</span>
                 </div>
               ))}
             </div>
-            <h2>Getting Started</h2>
+            <h2>{t("Getting Started")}</h2>
             <ol className="shortcuts-tutorial">
               {GETTING_STARTED_STEPS.map((step, i) => (
-                <li key={i}>{step}</li>
+                <li key={i}>{t(step)}</li>
               ))}
             </ol>
           </div>

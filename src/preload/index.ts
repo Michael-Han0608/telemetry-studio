@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import type { OverlayExportRequest } from '../shared/export/overlayExport'
-import type { ImportResult, ProjectPayload, ImportProgress, VideoMeta, WidgetInstance, WidgetLayoutPreset, RecentProject, UpdateCheckResult } from '../shared/types'
+import type { VboLog, ImportResult, ProjectPayload, ImportProgress, VideoMeta, WidgetInstance, WidgetLayoutPreset, RecentProject, UpdateCheckResult } from '../shared/types'
 
 export interface ExportProgress {
   done: number
@@ -9,8 +9,10 @@ export interface ExportProgress {
 }
 
 const api = {
+  setLanguage: (lang: string): void => ipcRenderer.send('ui:language', lang),
   pickVideoFiles: (): Promise<string[]> => ipcRenderer.invoke('video:pick'),
-  importVideo: (filePaths: string[]): Promise<ImportResult> => ipcRenderer.invoke('video:import', filePaths),
+  pickVbo: (): Promise<VboLog | null> => ipcRenderer.invoke('telemetry:pick-vbo'),
+  importVideo: (filePaths: string[], external = false): Promise<ImportResult> => ipcRenderer.invoke('video:import', filePaths, external),
   addClips: (existing: ImportResult, filePaths: string[]): Promise<ImportResult> =>
     ipcRenderer.invoke('video:add-clips', existing, filePaths),
   ensurePreviewProxy: (video: VideoMeta, forceTranscode?: boolean): Promise<string> =>

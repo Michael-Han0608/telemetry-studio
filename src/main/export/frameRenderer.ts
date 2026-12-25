@@ -148,7 +148,7 @@ export async function createFrameRenderer(
       } else if (widget.type === 'speedometerDigital') {
         drawSpeedometerDigitalStaticLayer(layerCtx as unknown as Canvas2DLike, localRect, widget.style)
       } else {
-        drawGForceStaticLayer(layerCtx as unknown as Canvas2DLike, localRect, widget.style, sampler.hasImuData, fontFamily)
+        drawGForceStaticLayer(layerCtx as unknown as Canvas2DLike, localRect, widget.style, sampler.gFollowsGps || sampler.hasImuData, fontFamily)
       }
       staticWidgetLayers.set(widget.id, {
         image: layerCanvas as unknown as CanvasImageLike, offsetX: left - rect.x, offsetY: top - rect.y
@@ -241,6 +241,7 @@ export async function createFrameRenderer(
           let headingReading
           let accelRunState
           if (widget.type === 'gForceDiagram') {
+            if (sampler.gFollowsGps && !sampler.hasPositionAt(sampleCts)) continue
             const cal = widget.style.useManualAxes
               ? buildManualCalibration(widget.style.verticalAxis, widget.style.longitudinalAxis, widget.style.verticalInverted, widget.style.longitudinalInverted, widget.style.lateralInverted)
               : undefined
@@ -300,7 +301,7 @@ export async function createFrameRenderer(
             gForceReading,
             gForceHistory,
             rollAngleReading,
-            hasImuData: sampler.hasImuData,
+            hasImuData: widget.type === 'gForceDiagram' ? sampler.gFollowsGps || sampler.hasImuData : sampler.hasImuData,
             elevationReading,
             elevationProfile: sampler.elevationProfile,
             distanceReading,

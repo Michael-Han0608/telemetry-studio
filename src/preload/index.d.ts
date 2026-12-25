@@ -1,6 +1,6 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type { OverlayExportRequest } from '../shared/export/overlayExport'
-import type { ImportResult, ProjectPayload, ImportProgress, VideoMeta, WidgetInstance, WidgetLayoutPreset, RecentProject, UpdateCheckResult } from '../shared/types'
+import type { VboLog, ImportResult, ProjectPayload, ImportProgress, VideoMeta, WidgetInstance, WidgetLayoutPreset, RecentProject, UpdateCheckResult } from '../shared/types'
 
 interface ExportProgress {
   done: number
@@ -8,8 +8,10 @@ interface ExportProgress {
 }
 
 interface Api {
+  setLanguage: (lang: string) => void
   pickVideoFiles: () => Promise<string[]>
-  importVideo: (filePaths: string[]) => Promise<ImportResult>
+  pickVbo: () => Promise<VboLog | null>
+  importVideo: (filePaths: string[], external?: boolean) => Promise<ImportResult>
   addClips: (existing: ImportResult, filePaths: string[]) => Promise<ImportResult>
   ensurePreviewProxy: (video: VideoMeta, forceTranscode?: boolean) => Promise<string>
   saveProject: (payload: ProjectPayload) => Promise<string | null>

@@ -75,6 +75,8 @@ export interface TelemetrySampler {
   /** Whether the session had ACCL data to calibrate against at all -- widgets show an
    *  "unavailable" state instead of a misleading reading when this is false. */
   hasImuData: boolean
+  /** Logged and computed G follow GPS coverage; neither implies a roll sensor. */
+  gFollowsGps: boolean
   /** Axis mapping auto-detected once for this session (see imuCalibration.ts). Callers can pass
    *  their own override (property-panel manual axis mapping) instead of using this default. */
   defaultAxisCalibration: AutoAxisCalibration
@@ -146,6 +148,8 @@ function computeHeadingComponents(samples: TelemetrySample[], trackPoints: Proje
     const dx = trackPoints[b].x - trackPoints[a].x
     const dy = trackPoints[b].y - trackPoints[a].y
     if (dx * dx + dy * dy > 1e-6) bearingRad = Math.atan2(dx, dy)
+    const heading = samples[i].headingDeg
+    if (heading !== undefined) bearingRad = heading * Math.PI / 180
     components[i] = { cts: samples[i].cts, cosB: Math.cos(bearingRad), sinB: Math.sin(bearingRad) }
   }
   return components
@@ -293,7 +297,32 @@ export function createTelemetrySampler(telemetry: TelemetryData): TelemetrySampl
   const gravity = telemetry.gravity
   const defaultAxisCalibration = calibrateAxes(accel, gravity, samples)
 
+  const gSource = telemetry.sources?.gSource ?? 'camera'
+  const gpsG = gSource === 'camera' ? null : samples.map((s, i): GForceHistoryPoint => {
+    if (gSource === 'recorded') return { cts: s.cts, lateralG: s.lateralG ?? 0, longitudinalG: s.longitudinalG ?? 0 }
+    // Estimate dv/dt and v*d(course)/dt on a short baseline within this GPS segment.
+    // atan2 of cross and dot takes the short arc even when heading wraps at North.
+    const range = smoothingRanges[i]
+    const a = Math.max(range.start, findBracketIndex(samples, s.cts - 180))
+    const b = Math.min(range.end, Math.max(i + 1, findBracketIndex(samples, s.cts + 180)))
+    const dt = (samples[b].cts - samples[a].cts) / 1000
+    if (dt <= 0) return { cts: s.cts, lateralG: 0, longitudinalG: 0 }
+    const from = headingComponents[a], to = headingComponents[b]
+    const angle = Math.atan2(from.cosB * to.sinB - from.sinB * to.cosB, from.cosB * to.cosB + from.sinB * to.sinB)
+    return {
+      cts: s.cts, lateralG: s.speed2D < 1 ? 0 : s.speed2D * angle / dt / GRAVITY_MPS2,
+      longitudinalG: (samples[b].speed2D - samples[a].speed2D) / dt / GRAVITY_MPS2
+    }
+  })
+
   function gForceAt(cts: number, smoothingMs = DEFAULT_GFORCE_SMOOTHING_MS, calibrationOverride?: AxisCalibration): GForceReading {
+    if (gpsG) {
+      if (!hasPositionAt(cts)) return { lateralG: 0, longitudinalG: 0 }
+      return {
+        longitudinalG: smoothGpsValueAt(gpsG, cts, smoothingMs, p => p.longitudinalG),
+        lateralG: smoothGpsValueAt(gpsG, cts, smoothingMs, p => p.lateralG)
+      }
+    }
     if (accel.length === 0) return { lateralG: 0, longitudinalG: 0 }
     const cal = calibrationOverride ?? defaultAxisCalibration
     const window = Math.max(MIN_SMOOTHING_MS, smoothingMs)
@@ -303,6 +332,12 @@ export function createTelemetrySampler(telemetry: TelemetryData): TelemetrySampl
   }
 
   function gForceHistoryAt(cts: number, windowMs: number, calibrationOverride?: AxisCalibration): GForceHistoryPoint[] {
+    if (gpsG) {
+      if (!hasPositionAt(cts)) return []
+      const end = findBracketIndex(gpsG, cts)
+      const start = Math.max(smoothingRanges[end].start, findBracketIndex(gpsG, cts - windowMs))
+      return gpsG.slice(start, end + 1).filter(p => p.cts >= cts - windowMs)
+    }
     if (accel.length === 0) return []
     const cal = calibrationOverride ?? defaultAxisCalibration
     const startCts = cts - windowMs
@@ -343,6 +378,7 @@ export function createTelemetrySampler(telemetry: TelemetryData): TelemetrySampl
     speedAt: (cts: number, smoothingMs = DEFAULT_SPEED_SMOOTHING_MS) =>
       hasPositionAt(cts) ? smoothGpsValueAt(samples, cts, smoothingMs, (s) => s.speed2D) : 0,
     hasImuData: accel.length > 0,
+    gFollowsGps: gpsG !== null,
     defaultAxisCalibration,
     gForceAt,
     gForceHistoryAt,

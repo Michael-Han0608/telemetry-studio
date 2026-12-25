@@ -2,6 +2,12 @@
 
 All notable changes to Telemetry Studio are documented here.
 
+## [0.2.2] - 2026-12-25
+
+### Added
+- Open MP4/MOV footage independently and attach an external VBO log. Inspect GPS quality, align the timeline and switch sources.
+- Switch between English and Simplified Chinese without closing your edit.
+
 ## [0.2.1] - 2026-12-25
 
 ### Fixed

@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { useEffect, useRef } from 'react'
 import VideoPlayer, { type PlayerApi } from './VideoPlayer'
 import WidgetLayer from './WidgetLayer'
@@ -103,7 +104,7 @@ function Editor(): React.JSX.Element {
       <div className="editor__main">
         <div className="video-stage" ref={stageRef}>
           <VideoPlayer videoRef={videoRef} style={frameStyle} playerApiRef={playerApiRef} />
-          <ErrorBoundary compactLabel="Widget layer error">
+          <ErrorBoundary compactLabel={t("Widget layer error")}>
             <WidgetLayer
               style={frameStyle}
               frameWidth={rect.width}
@@ -116,12 +117,12 @@ function Editor(): React.JSX.Element {
         <Timeline videoRef={videoRef} playerApiRef={playerApiRef} sampler={sampler} />
         {imported && (
           <div className="editor__meta">
-            {imported.clips.length > 1 ? `${imported.clips.length} clips` : imported.clips[0].video.fileName} ·{' '}
-            {imported.telemetry.samples.length} GPS samples ({imported.telemetry.gpsStream})
+            {imported.clips.length > 1 ? `${imported.clips.length} ${t("clips")}` : imported.clips[0].video.fileName} ·{' '}
+            {imported.telemetry.samples.length} {t("GPS samples (")}{imported.telemetry.gpsStream === 'none' ? t('No GPS') : imported.telemetry.gpsStream})
           </div>
         )}
       </div>
-      <ErrorBoundary compactLabel="Property panel error">
+      <ErrorBoundary compactLabel={t("Property panel error")}>
         <PropertyPanel calibration={sampler?.hasImuData ? sampler.defaultAxisCalibration : undefined} />
       </ErrorBoundary>
     </div>

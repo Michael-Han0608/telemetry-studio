@@ -1,3 +1,4 @@
+import { t, useLanguage } from '../i18n'
 import type { ReactNode } from 'react'
 
 interface Props {
@@ -77,18 +78,33 @@ function ChangelogView({ markdown }: { markdown: string }): React.JSX.Element {
 }
 
 function WhatsNewModal({ isOpen, changelog, onClose }: Props): React.JSX.Element | null {
+  const language = useLanguage()
   if (!isOpen) return null
   return (
     <div className="whats-new__overlay" onMouseDown={onClose}>
       <div className="whats-new__panel" onMouseDown={(e) => e.stopPropagation()}>
         <div className="whats-new__header">
-          <span>What's New</span>
-          <button className="whats-new__close" onClick={onClose} aria-label="Close">
+          <span>{t("What's New")}</span>
+          <button className="whats-new__close" onClick={onClose} aria-label={t("Close")}>
             ×
           </button>
         </div>
         <div className="whats-new__scroll">
-          {changelog ? <ChangelogView markdown={changelog} /> : <p className="whats-new__empty">Changelog not available.</p>}
+          {language === 'zh-CN' ? <>
+            <div className="whats-new__body">
+              <h2>0.2.2 · 外部遥测与简体中文</h2>
+              <ul>
+                <li>通过“视频与 VBO”导入普通 MP4 或 MOV。在“数据源”中添加 VBO，检查定位质量、对齐时间并选择 G 值来源。</li>
+                <li>欢迎页和编辑器都可以切换语言，软件会记住选择。已有工程的画面文字保持原样。</li>
+              </ul>
+              <h2>0.2.1 · 计时和保存修复</h2>
+              <ul>
+                <li>根据 GPS 运动方向辅助校准加速度计，过滤停车时定位漂移造成的误过线。</li>
+                <li>工程和自动保存会保留上一份完整记录，当前记录损坏时可选择恢复。</li>
+              </ul>
+              {changelog && <details><summary>完整更新日志（英文）</summary><ChangelogView markdown={changelog} /></details>}
+            </div>
+          </> : changelog ? <ChangelogView markdown={changelog} /> : <p className="whats-new__empty">{t("Changelog not available.")}</p>}
         </div>
       </div>
     </div>

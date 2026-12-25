@@ -175,6 +175,7 @@ function WidgetCanvas({
     let headingReading
     let accelRunState
     if (widget.type === 'gForceDiagram') {
+      if (sampler.gFollowsGps && !sampler.hasPositionAt(currentTimeMs)) return
       const cal = widget.style.useManualAxes
         ? buildManualCalibration(widget.style.verticalAxis, widget.style.longitudinalAxis, widget.style.verticalInverted, widget.style.longitudinalInverted, widget.style.lateralInverted)
         : undefined
@@ -225,7 +226,7 @@ function WidgetCanvas({
       gForceReading,
       gForceHistory,
       rollAngleReading,
-      hasImuData: sampler.hasImuData,
+      hasImuData: widget.type === 'gForceDiagram' ? sampler.gFollowsGps || sampler.hasImuData : sampler.hasImuData,
       elevationReading,
       elevationProfile: sampler.elevationProfile,
       distanceReading,

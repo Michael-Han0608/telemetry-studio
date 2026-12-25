@@ -7,6 +7,7 @@ import { clearAutosave } from './autosave'
 import { loadWithRecovery, loadProjectFromFile, saveProjectToFile } from './persistence'
 import { createWidget } from '../../shared/widgets/defaults'
 import { FORMULA1_FONT_ID } from '../../shared/render/fonts'
+import { attachLog, selectSource } from '../../shared/telemetry/external'
 import { createTelemetrySampler } from '../../shared/telemetry/sampleAt'
 import { detectLapTiming } from '../../shared/telemetry/laps'
 import { stitchClipTelemetry } from '../../shared/telemetry/stitchClips'
@@ -85,6 +86,23 @@ function continuousGpsTrack(startCts: number, count: number, startNorthM = 0, st
 
 describe('project persistence', () => {
   const dirs: string[] = []
+
+  it('reopens the camera, VBO and sync settings without access to the original log file', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gpo-external-'))
+    dirs.push(dir)
+    const payload = makePayload(dir)
+    payload.imported.clips[0].video.recordedUtcMs = 1750000000000
+    const camera = payload.imported.telemetry
+    const samples = continuousGpsTrack(0, 40).map(p => ({ ...p, headingDeg: 30, satellites: 12, lateralG: 0.2, longitudinalG: -0.5 }))
+    const sources = attachLog(camera, { samples, fileName: 'log.vbo', rows: 40, startUtcMs: 5000 })
+    payload.imported.telemetry = selectSource(camera, { ...sources, offsetMs: -2000, driftMs: 100 })
+    const file = join(dir, 'external.gpo')
+    await saveProjectToFile(file, payload)
+    const loaded = (await loadProjectFromFile(file)).imported
+    expect(loaded).toEqual(payload.imported)
+    expect(selectSource(loaded.telemetry, { ...loaded.telemetry.sources!, useLog: false }).samples).toEqual(camera.samples)
+    expect(createTelemetrySampler(loaded.telemetry).gForceAt(5000).lateralG).toBeCloseTo(0.2)
+  })
 
   it('saves manual result decisions separately from deleted crossings and defaults older projects to no exclusions', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'gpo-lap-results-'))

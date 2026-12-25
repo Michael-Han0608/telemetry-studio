@@ -1,3 +1,5 @@
+import { t, setLanguage, useLanguage, translatedError } from './i18n'
+import Sources from './components/Sources'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Editor from './components/Editor'
 import WhatsNewModal from './components/WhatsNewModal'
@@ -31,8 +33,8 @@ const IMPORT_PHASE_LABELS: Record<ImportProgress['phase'], string> = {
  *  this is safe to call directly. */
 function notifyExportComplete(success: boolean, detail?: string): void {
   if (typeof Notification === 'undefined' || document.hasFocus()) return
-  const title = success ? 'Export complete' : 'Export failed'
-  const body = success ? 'Your Telemetry Studio export finished.' : (detail ?? 'The export did not complete.')
+  const title = success ? t("Export complete") : t("Export failed")
+  const body = success ? t("Your Telemetry Studio export finished.") : (detail ?? t("The export did not complete."))
   if (Notification.permission === 'granted') {
     new Notification(title, { body })
   } else if (Notification.permission !== 'denied') {
@@ -45,7 +47,7 @@ function notifyExportComplete(success: boolean, detail?: string): void {
 function ImportProgressBanner({ progress }: { progress: ImportProgress }): React.JSX.Element {
   const label = IMPORT_PHASE_LABELS[progress.phase]
   const pct = Math.round(progress.fraction * 100)
-  const clipLabel = progress.totalClips > 1 ? `Clip ${progress.clipIndex + 1} of ${progress.totalClips} — ` : ''
+  const clipLabel = progress.totalClips > 1 ? `${t("Clip")} ${progress.clipIndex + 1} / ${progress.totalClips} — ` : ''
   return (
     <div className="export-banner">
       <div className="export-banner__bar">
@@ -53,7 +55,7 @@ function ImportProgressBanner({ progress }: { progress: ImportProgress }): React
       </div>
       <span>
         {clipLabel}
-        {label}… {pct}%
+        {t(label)}… {pct}%
       </span>
     </div>
   )
@@ -78,8 +80,7 @@ function UpdateBanner({
 }): React.JSX.Element {
   return (
     <div className="export-banner export-banner--update">
-      <span>
-        A new version ({info.latestVersion}) is available — you're on {info.currentVersion}.
+      <span>{t("A new version (")}{info.latestVersion}{t(") is available — you're on")} {info.currentVersion}.
         {updatePhase.phase === 'error' && <span className="export-banner--error"> {updatePhase.message}</span>}
       </span>
       {updatePhase.phase === 'downloading' && (
@@ -87,25 +88,18 @@ function UpdateBanner({
           <div className="export-banner__fill" style={{ width: `${updatePhase.percent}%` }} />
         </div>
       )}
-      <a className="import-button import-button--ghost" href={info.releaseUrl} target="_blank" rel="noreferrer">
-        View release
-      </a>
+      <a className="import-button import-button--ghost" href={info.releaseUrl} target="_blank" rel="noreferrer">{t("View release")}</a>
       {canUpdateInApp && (updatePhase.phase === 'idle' || updatePhase.phase === 'error') && (
-        <button className="import-button" onClick={onStartUpdate}>
-          Update
-        </button>
+        <button className="import-button" onClick={onStartUpdate}>{t("Update")}</button>
       )}
       {canUpdateInApp && updatePhase.phase === 'downloading' && (
-        <button className="import-button" disabled>
-          Downloading… {updatePhase.percent}%
+        <button className="import-button" disabled>{t("Downloading…")} {updatePhase.percent}%
         </button>
       )}
       {canUpdateInApp && updatePhase.phase === 'downloaded' && (
-        <button className="import-button" onClick={onRestartAndInstall}>
-          Restart &amp; Install
-        </button>
+        <button className="import-button" onClick={onRestartAndInstall}>{t("Restart & Install")}</button>
       )}
-      <button className="export-banner__dismiss" onClick={onDismiss} title="Dismiss until the next release">
+      <button className="export-banner__dismiss" onClick={onDismiss} title={t("Dismiss until the next release")}>
         ×
       </button>
     </div>
@@ -113,6 +107,16 @@ function UpdateBanner({
 }
 
 function App(): React.JSX.Element {
+  const language = useLanguage()
+  useEffect(() => { setLanguage(language) }, [])
+  const [showSources, setShowSources] = useState(false)
+  const languages = (
+    <select className="ui-language" value={language} title={t('Language')} aria-label={t('Language')}
+      onChange={e => setLanguage(e.target.value === 'zh-CN' ? 'zh-CN' : 'en')}>
+      <option value="zh-CN">简体中文</option>
+      <option value="en">English</option>
+    </select>
+  )
   const imported = useProjectStore((s) => s.imported)
   const setImported = useProjectStore((s) => s.setImported)
   const updateImportedClips = useProjectStore((s) => s.updateImportedClips)
@@ -180,7 +184,7 @@ function App(): React.JSX.Element {
   // Shown in the Export Best Lap panel so which preset it'll use isn't a silent, easy-to-miss
   // dependency on the toolbar dropdown -- especially now that dropdown lives one File-menu click
   // away rather than always visible.
-  const activePresetLabel = exportFormat === 'qtrle' ? 'Transparent MOV (Animation)' : exportFormat === 'prores4444' ? 'Transparent MOV (ProRes 4444)' : exportPresetId === SOURCE_QUALITY_PRESET_ID ? 'Source quality' : (findDeliveryPreset(exportPresetId)?.label ?? 'Source quality')
+  const activePresetLabel = exportFormat === 'qtrle' ? t("Transparent MOV (Animation)") : exportFormat === 'prores4444' ? t("Transparent MOV (ProRes 4444)") : exportPresetId === SOURCE_QUALITY_PRESET_ID ? t("Source quality") : (findDeliveryPreset(exportPresetId)?.label ?? t("Source quality"))
   // A real user's GoPro 5.3K (5312x2988) source crashed "Source quality" export outright (Electron's
   // "reply was never sent" -- the main process itself dying mid-export, not a hang); switching to a
   // preset that downscales below 4K fixed it for them. Root cause not pinned down (no way to
@@ -378,7 +382,7 @@ function App(): React.JSX.Element {
     })
   }, [])
 
-  async function handleImport(): Promise<void> {
+  async function handleImport(external = false): Promise<void> {
     setError(null)
     setSavedPath(null)
     const filePaths = await window.api.pickVideoFiles()
@@ -387,8 +391,8 @@ function App(): React.JSX.Element {
     setStatus('loading')
     setImportProgress({ phase: 'extracting', fraction: 0, clipIndex: 0, totalClips: filePaths.length })
     try {
-      const result = await window.api.importVideo(filePaths)
-      console.log('[telemetry] parsed import result:', result)
+      const result = await window.api.importVideo(filePaths, external)
+      setShowSources(external)
       setImported(result)
       resetWidgets()
       setStatus('idle')
@@ -536,11 +540,13 @@ function App(): React.JSX.Element {
         defaultFontFamily
       })
       if (path) {
+        setStatus('idle')
         setSavedPath(path)
         refreshRecentProjects()
       }
     } catch (err) {
       console.error('[project] save failed:', err)
+      setStatus('error')
       setError(err instanceof Error ? err.message : String(err))
     }
   }
@@ -566,7 +572,7 @@ function App(): React.JSX.Element {
       console.error('[export] failed:', err)
       const message = err instanceof Error ? err.message : String(err)
       setExportState({ phase: 'error', message })
-      notifyExportComplete(false, message)
+      notifyExportComplete(false, translatedError(message))
     } finally {
       setIsExporting(false)
     }
@@ -628,7 +634,7 @@ function App(): React.JSX.Element {
       console.error('[export best lap] failed:', err)
       const message = err instanceof Error ? err.message : String(err)
       setExportState({ phase: 'error', message })
-      notifyExportComplete(false, message)
+      notifyExportComplete(false, translatedError(message))
     } finally {
       setIsExporting(false)
     }
@@ -646,18 +652,36 @@ function App(): React.JSX.Element {
   if (imported) {
     return (
       <div className="app-root">
+        {showSources && <Sources imported={imported} close={() => setShowSources(false)} apply={(next, timingChanged) => {
+          if (timingChanged) {
+            const edits = [crossingAdjustmentsMs, ignoredCrossings, excludedLaps].some(m => Object.keys(m).length)
+            if (edits && !window.confirm(t('Changing the GPS timeline will clear manual lap adjustments and exclusions. Continue?'))) return
+            setStartFinish(startFinish)
+          }
+          updateImportedClips(next)
+          setSavedPath(null)
+          setError(null)
+          setStatus('idle')
+          setShowSources(false)
+        }} />}
         <header className="toolbar">
           <div className="app-shell__brand app-shell__brand--compact">
             <span className="app-shell__dot" />
             Telemetry Studio
           </div>
           <div className="toolbar__actions">
-            {savedPath && <span className="toolbar__saved-hint">Saved</span>}
+            {languages}
+            <button className="import-button import-button--ghost" title={t('View and align telemetry')}
+              disabled={isExporting || status === 'loading'} onClick={() => {
+                document.querySelector('video')?.pause()
+                setShowSources(true)
+              }}>{t('Sources')}</button>
+            {savedPath && <span className="toolbar__saved-hint">{t("Saved")}</span>}
             <button
               className="import-button import-button--ghost"
               onClick={() => setShowShortcutsHelp(true)}
-              title="Keyboard shortcuts & getting started (?)"
-              aria-label="Keyboard shortcuts and getting started"
+              title={t("Keyboard shortcuts & getting started (?)")}
+              aria-label={t("Keyboard shortcuts and getting started")}
             >
               ?
             </button>
@@ -665,19 +689,15 @@ function App(): React.JSX.Element {
               className="import-button import-button--ghost"
               onClick={undo}
               disabled={!canUndo || isExporting}
-              title="Undo (Ctrl+Z)"
-            >
-              Undo
-            </button>
+              title={t("Undo (Ctrl+Z)")}
+            >{t("Undo")}</button>
             <button
               className="import-button import-button--ghost"
               onClick={redo}
               disabled={!canRedo || isExporting}
-              title="Redo (Ctrl+Shift+Z)"
-            >
-              Redo
-            </button>
-            <ToolbarMenu label="File" disabled={isExporting}>
+              title={t("Redo (Ctrl+Shift+Z)")}
+            >{t("Redo")}</button>
+            <ToolbarMenu label={t("File")} disabled={isExporting}>
               {(closeMenu) => (
                 <>
                   <button
@@ -686,9 +706,7 @@ function App(): React.JSX.Element {
                       handleSaveProject()
                       closeMenu()
                     }}
-                  >
-                    Save Project
-                  </button>
+                  >{t("Save Project")}</button>
                   <button
                     className="toolbar-menu__item"
                     onClick={() => {
@@ -696,9 +714,7 @@ function App(): React.JSX.Element {
                       closeMenu()
                     }}
                     disabled={status === 'loading'}
-                  >
-                    Open Project
-                  </button>
+                  >{t("Open Project")}</button>
                   <button
                     className="toolbar-menu__item"
                     onClick={() => {
@@ -706,10 +722,10 @@ function App(): React.JSX.Element {
                       closeMenu()
                     }}
                     disabled={status === 'loading'}
-                    title="Append more clips to the end of this timeline"
-                  >
-                    + Add Clip
-                  </button>
+                    title={t("Append more clips to the end of this timeline")}
+                  >{t("+ Add Clip")}</button>
+                  <button className="toolbar-menu__item" disabled={status === 'loading'}
+                    onClick={() => { handleImport(true); closeMenu() }}>{t('Video + VBO')}</button>
                   <button
                     className="toolbar-menu__item"
                     onClick={() => {
@@ -718,7 +734,7 @@ function App(): React.JSX.Element {
                     }}
                     disabled={status === 'loading'}
                   >
-                    {status === 'loading' ? 'Importing…' : 'Import different clip(s)'}
+                    {status === 'loading' ? t("Importing…") : t("Import different clip(s)")}
                   </button>
                   <button
                     className="toolbar-menu__item"
@@ -729,29 +745,25 @@ function App(): React.JSX.Element {
                     disabled={widgets.length === 0 || !fastestLap || hasEmptyOverlaySelection}
                     title={
                       !fastestLap
-                        ? 'No completed lap yet -- set a start/finish line and complete at least one lap'
-                        : `Export just your fastest lap (Lap ${fastestLap.lapNumber})`
+                        ? t("No completed lap yet -- set a start/finish line and complete at least one lap")
+                        : `${t("Export Best Lap")} (${t("Lap")} ${fastestLap.lapNumber})`
                     }
-                  >
-                    🏁 Export Best Lap…
-                  </button>
+                  >{t("🏁 Export Best Lap…")}</button>
                   <button
                     className="toolbar-menu__item"
                     onClick={() => {
                       setShowProjectSettings(true)
                       closeMenu()
                     }}
-                  >
-                    Project Settings…
-                  </button>
+                  >{t("Project Settings…")}</button>
                   <label className="toolbar-menu__field">
-                    <span>Export rendering</span>
-                    <select aria-label="Export render workers" value={renderWorkers} disabled={isExporting}
+                    <span>{t("Export rendering")}</span>
+                    <select aria-label={t("Export render workers")} value={renderWorkers} disabled={isExporting}
                       onChange={(e) => setRenderWorkers(renderWorkerCountSchema.parse(Number(e.target.value)))}>
-                      <option value={1}>1 worker · lower memory</option>
-                      <option value={2}>2 workers</option>
-                      <option value={3}>3 workers</option>
-                      <option value={4}>4 workers · higher memory</option>
+                      <option value={1}>{t("1 worker · lower memory")}</option>
+                      <option value={2}>{t("2 workers")}</option>
+                      <option value={3}>{t("3 workers")}</option>
+                      <option value={4}>{t("4 workers · higher memory")}</option>
                     </select>
                   </label>
                   <button
@@ -760,28 +772,26 @@ function App(): React.JSX.Element {
                       setShowWhatsNew(true)
                       closeMenu()
                     }}
-                  >
-                    What's New
-                  </button>
+                  >{t("What's New")}</button>
                 </>
               )}
             </ToolbarMenu>
-            <select className="export-preset-select" aria-label="Export content" value={exportFormat} onChange={(e) => setExportFormat(e.target.value as ExportFormat)} disabled={isExporting}>
-              <option value="video">Video + HUD (MP4)</option>
-              <option value="qtrle">Transparent HUD (MOV Animation)</option>
-              <option value="prores4444">Transparent HUD (ProRes 4444)</option>
+            <select className="export-preset-select" aria-label={t("Export content")} value={exportFormat} onChange={(e) => setExportFormat(e.target.value as ExportFormat)} disabled={isExporting}>
+              <option value="video">{t("Video + HUD (MP4)")}</option>
+              <option value="qtrle">{t("Transparent HUD (MOV Animation)")}</option>
+              <option value="prores4444">{t("Transparent HUD (ProRes 4444)")}</option>
             </select>
-            {exportFormat !== 'video' && <select className="export-preset-select" aria-label="HUD export selection" value={overlayScope} onChange={(e) => setOverlayScope(e.target.value as 'all' | 'selected')} disabled={isExporting}>
-              <option value="all">All widgets</option><option value="selected">Selected widgets ({selectedWidgetIds.length})</option>
+            {exportFormat !== 'video' && <select className="export-preset-select" aria-label={t("HUD export selection")} value={overlayScope} onChange={(e) => setOverlayScope(e.target.value as 'all' | 'selected')} disabled={isExporting}>
+              <option value="all">{t("All widgets")}</option><option value="selected">{t("Selected widgets (")}{selectedWidgetIds.length})</option>
             </select>}
             <select
               className="export-preset-select"
               value={exportPresetId}
               onChange={(e) => setExportPresetId(e.target.value)}
               disabled={isExporting || exportFormat !== 'video'}
-              title="Delivery preset -- resolution/bitrate bundled for a specific platform. Source quality keeps the video at its native resolution."
+              title={t("Delivery preset -- resolution/bitrate bundled for a specific platform. Source quality keeps the video at its native resolution.")}
             >
-              <option value={SOURCE_QUALITY_PRESET_ID}>Source quality</option>
+              <option value={SOURCE_QUALITY_PRESET_ID}>{t("Source quality")}</option>
               {DELIVERY_PRESETS.map((preset) => (
                 <option key={preset.id} value={preset.id} title={preset.description}>
                   {preset.label}
@@ -792,36 +802,23 @@ function App(): React.JSX.Element {
               className="import-button"
               onClick={handleExport}
               disabled={isExporting || widgets.length === 0 || hasEmptyOverlaySelection}
-              title={widgets.length === 0 ? 'Add at least one widget before exporting' : undefined}
+              title={widgets.length === 0 ? t("Add at least one widget before exporting") : undefined}
             >
-              {isExporting ? 'Exporting…' : exportFormat === 'video' ? 'Export Video' : 'Export HUD'}
+              {isExporting ? t("Exporting…") : exportFormat === 'video' ? t("Export Video") : t("Export HUD")}
             </button>
           </div>
         </header>
-        {exportFormat !== 'video' && <div className="export-banner">
-          Transparent HUD only, at source size and frame rate, without audio.{' '}
-          Trim-range export: place it above the original video at {formatTime(trimStartMs, true)}.{' '}
-          {bestLapTrimStartMs !== null && <>
-            Export Best Lap: place it at {formatTime(bestLapTrimStartMs, true)} (lap start minus {bestLapPaddingBeforeSec} s leading padding, clamped to the sequence start).{' '}
-          </>}
-          Grade the video separately and keep both layers aligned when cutting or retiming. SDR graphics; check colour management for HDR projects.
-        </div>}
+        {exportFormat !== 'video' && <div className="export-banner">{t("Transparent HUD only, at source size and frame rate, without audio.")}{' '}{t("Trim-range export: place it above the original video at")} {formatTime(trimStartMs, true)}.{' '}
+          {bestLapTrimStartMs !== null && <>{t("Export Best Lap: place it at")} {formatTime(bestLapTrimStartMs, true)} {t("(lap start minus")} {bestLapPaddingBeforeSec} {t("s leading padding, clamped to the sequence start).")}{' '}
+          </>}{t("Grade the video separately and keep both layers aligned when cutting or retiming. SDR graphics; check colour management for HDR projects.")}</div>}
         {exportFormat === 'video' && isVeryHighResSource && exportPresetId === SOURCE_QUALITY_PRESET_ID && referenceVideo && (
-          <div className="export-banner export-banner--warning">
-            This clip's native resolution ({referenceVideo.width}x{referenceVideo.height}) is unusually high and
-            has caused Export to crash on some systems. If Export fails, try a delivery preset instead of Source
-            quality.
-            <button className="export-banner__cancel" onClick={() => setExportPresetId('youtube-4k')}>
-              Switch to YouTube (4K)
-            </button>
+          <div className="export-banner export-banner--warning">{t("This clip's native resolution (")}{referenceVideo.width}{t("x")}{referenceVideo.height}{t(") is unusually high and has caused Export to crash on some systems. If Export fails, try a delivery preset instead of Source quality.")}<button className="export-banner__cancel" onClick={() => setExportPresetId('youtube-4k')}>{t("Switch to YouTube (4K)")}</button>
           </div>
         )}
         {showBestLapExportForm && fastestLap && (
           <div className="best-lap-export-form">
-            <span>
-              Export Lap {fastestLap.lapNumber} ({formatTime(fastestLap.timeMs, true)}) using{' '}
-              <strong>{activePresetLabel}</strong>, with
-            </span>
+            <span>{t("Export Lap")} {fastestLap.lapNumber} ({formatTime(fastestLap.timeMs, true)}{t(") using")}{' '}
+              <strong>{activePresetLabel}</strong>{t(", with")}</span>
             <label className="best-lap-export-form__field">
               <input
                 type="number"
@@ -831,7 +828,7 @@ function App(): React.JSX.Element {
                 value={bestLapPaddingBeforeSec}
                 onChange={(e) => setBestLapPaddingBeforeSec(Math.max(0, Number(e.target.value)))}
               />
-              <span>s before</span>
+              <span>{t("s before")}</span>
             </label>
             <label className="best-lap-export-form__field">
               <input
@@ -842,14 +839,10 @@ function App(): React.JSX.Element {
                 value={bestLapPaddingAfterSec}
                 onChange={(e) => setBestLapPaddingAfterSec(Math.max(0, Number(e.target.value)))}
               />
-              <span>s after</span>
+              <span>{t("s after")}</span>
             </label>
-            <button className="import-button" onClick={handleExportBestLap} disabled={isExporting || hasEmptyOverlaySelection}>
-              Export
-            </button>
-            <button className="import-button import-button--ghost" onClick={() => setShowBestLapExportForm(false)}>
-              Cancel
-            </button>
+            <button className="import-button" onClick={handleExportBestLap} disabled={isExporting || hasEmptyOverlaySelection}>{t("Export")}</button>
+            <button className="import-button import-button--ghost" onClick={() => setShowBestLapExportForm(false)}>{t("Cancel")}</button>
           </div>
         )}
         {updateInfo && (
@@ -862,7 +855,7 @@ function App(): React.JSX.Element {
           onRestartAndInstall={handleRestartAndInstall}
         />
       )}
-        {status === 'error' && <p className="app-shell__error toolbar__error">{error}</p>}
+        {status === 'error' && <p className="app-shell__error toolbar__error">{error && translatedError(error)}</p>}
         {status === 'loading' && importProgress && <ImportProgressBanner progress={importProgress} />}
         {exportState.phase === 'exporting' && (
           <div className="export-banner">
@@ -872,34 +865,29 @@ function App(): React.JSX.Element {
                 style={{ width: `${Math.round((exportState.done / Math.max(1, exportState.total)) * 100)}%` }}
               />
             </div>
-            <span>
-              Exporting frame {exportState.done} / {exportState.total}
+            <span>{t("Exporting frame")} {exportState.done} / {exportState.total}
               {exportEncoderLabel ? ` · ${exportEncoderLabel}` : ''}
             </span>
             <button className="export-banner__cancel" onClick={handleCancelExport} disabled={cancelRequested}>
-              {cancelRequested ? 'Cancelling…' : 'Cancel'}
+              {cancelRequested ? t("Cancelling…") : t("Cancel")}
             </button>
           </div>
         )}
         {exportState.phase === 'cancelled' && (
-          <div className="export-banner export-banner--cancelled">
-            Export cancelled
-            <button className="export-banner__dismiss" onClick={() => setExportState({ phase: 'idle' })}>
+          <div className="export-banner export-banner--cancelled">{t("Export cancelled")}<button className="export-banner__dismiss" onClick={() => setExportState({ phase: 'idle' })}>
               ×
             </button>
           </div>
         )}
         {exportState.phase === 'done' && (
-          <div className="export-banner export-banner--done">
-            Exported to {exportState.path}
+          <div className="export-banner export-banner--done">{t("Exported to")} {exportState.path}
             <button className="export-banner__dismiss" onClick={() => setExportState({ phase: 'idle' })}>
               ×
             </button>
           </div>
         )}
         {exportState.phase === 'error' && (
-          <div className="export-banner export-banner--error">
-            Export failed: {exportState.message}
+          <div className="export-banner export-banner--error">{t("Export failed:")} {translatedError(exportState.message)}
             <button className="export-banner__dismiss" onClick={() => setExportState({ phase: 'idle' })}>
               ×
             </button>
@@ -926,19 +914,15 @@ function App(): React.JSX.Element {
         Telemetry Studio
       </div>
 
+      <div className="home-language">{languages}</div>
       <div className="app-shell__actions">
-        <button className="import-button" onClick={handleImport} disabled={status === 'loading'}>
-          {status === 'loading' ? 'Importing…' : 'Import GoPro Clip(s)'}
+        <button className="import-button" onClick={() => handleImport()} disabled={status === 'loading'}>
+          {status === 'loading' ? t("Importing…") : t("Import GoPro Clip(s)")}
         </button>
-        <button className="import-button import-button--ghost" onClick={handleOpenProject} disabled={status === 'loading'}>
-          Open Project
-        </button>
-        <button className="import-button import-button--ghost" onClick={() => setShowWhatsNew(true)}>
-          What's New
-        </button>
-        <button className="import-button import-button--ghost" onClick={() => setShowShortcutsHelp(true)}>
-          Shortcuts &amp; Getting Started
-        </button>
+        <button className="import-button import-button--ghost" onClick={() => handleImport(true)} disabled={status === 'loading'}>{t('Video + VBO')}</button>
+        <button className="import-button import-button--ghost" onClick={handleOpenProject} disabled={status === 'loading'}>{t("Open Project")}</button>
+        <button className="import-button import-button--ghost" onClick={() => setShowWhatsNew(true)}>{t("What's New")}</button>
+        <button className="import-button import-button--ghost" onClick={() => setShowShortcutsHelp(true)}>{t("Shortcuts & Getting Started")}</button>
       </div>
 
       {updateInfo && (
@@ -953,26 +937,22 @@ function App(): React.JSX.Element {
       )}
 
       {autosaveAvailable && status !== 'loading' && (
-        <div className="export-banner export-banner--done">
-          An autosaved session was found (likely from a crash or force-quit) — recover it?
-          <button className="import-button import-button--ghost" onClick={handleRecoverAutosave}>
-            Recover
-          </button>
-          <button className="export-banner__dismiss" onClick={handleDismissAutosave} title="Discard the autosave">
+        <div className="export-banner export-banner--done">{t("An autosaved session was found (likely from a crash or force-quit) — recover it?")}<button className="import-button import-button--ghost" onClick={handleRecoverAutosave}>{t("Recover")}</button>
+          <button className="export-banner__dismiss" onClick={handleDismissAutosave} title={t("Discard the autosave")}>
             ×
           </button>
         </div>
       )}
 
       {status === 'loading' && importProgress && <ImportProgressBanner progress={importProgress} />}
-      {status === 'error' && <p className="app-shell__error">{error}</p>}
+      {status === 'error' && <p className="app-shell__error">{error && translatedError(error)}</p>}
       {status !== 'loading' && status !== 'error' && (
-        <p className="app-shell__hint">Import one or more GoPro clips (select all parts of a split recording at once) or open a saved project to get started.</p>
+        <p className="app-shell__hint">{t("Import one or more GoPro clips (select all parts of a split recording at once) or open a saved project to get started.")}</p>
       )}
 
       {recentProjects.length > 0 && (
         <div className="recent-projects">
-          <div className="recent-projects__header">Recent Projects</div>
+          <div className="recent-projects__header">{t("Recent Projects")}</div>
           <ul className="recent-projects__list">
             {recentProjects.map((p) => (
               <li key={p.path} className="recent-projects__item">

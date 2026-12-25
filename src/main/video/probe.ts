@@ -12,6 +12,7 @@ const execFileAsync = promisify(execFile)
 
 interface FfprobeStream {
   codec_type: string
+  codec_tag_string?: string
   codec_name?: string
   pix_fmt?: string
   width?: number
@@ -21,7 +22,7 @@ interface FfprobeStream {
 }
 
 interface FfprobeOutput {
-  format: { duration?: string }
+  format: { duration?: string; tags?: { creation_time?: string } }
   streams: FfprobeStream[]
 }
 
@@ -32,7 +33,7 @@ function parseFrameRate(rate: string | undefined): number {
   return num / den
 }
 
-export async function probeVideo(filePath: string): Promise<VideoMeta> {
+export async function probeVideo(filePath: string): Promise<VideoMeta & { hasGpmf?: boolean }> {
   const { stdout } = await execFileAsync(ffprobePath, [
     '-v',
     'quiet',
@@ -50,7 +51,10 @@ export async function probeVideo(filePath: string): Promise<VideoMeta> {
 
   const fps = parseFrameRate(videoStream.avg_frame_rate) || parseFrameRate(videoStream.r_frame_rate)
 
+  const created = Date.parse(data.format.tags?.creation_time ?? '')
   return {
+    ...(Number.isFinite(created) && created > 0 ? { recordedUtcMs: created } : {}),
+    hasGpmf: data.streams.some(s => s.codec_tag_string === 'gpmd'),
     path: filePath,
     fileName: basename(filePath),
     durationMs: Math.round(parseFloat(data.format.duration ?? '0') * 1000),

@@ -1,4 +1,8 @@
 import { ipcMain, dialog, BrowserWindow, app, type OpenDialogOptions } from 'electron'
+import { basename } from 'path'
+import { readFile, stat } from 'fs/promises'
+import { cameraTrack, selectSource } from '../../shared/telemetry/external'
+import { parseVbo } from '../../shared/telemetry/vbo'
 import { ensurePreviewProxy } from '../video/previewProxy'
 import { probeAndParseClip, buildImportResult, sliceClipTelemetry, type ProbedClip } from '../video/clipImport'
 import { orderAndValidateGoProClipPaths } from '../video/goproClipOrder'
@@ -16,8 +20,9 @@ import { findDeliveryPreset, resolvePresetDimensions } from '../../shared/export
 import { exportWidgets, overlayExportRequestSchema, type OverlayExportRequest } from '../../shared/export/overlayExport'
 import type { ImportResult, ProjectPayload, VideoMeta, WidgetInstance, WidgetLayoutPreset, RecentProject, UpdateCheckResult } from '../../shared/types'
 
+let chinese = false
 const PROJECT_FILTERS = [{ name: 'Telemetry Studio Project', extensions: ['gpo'] }]
-const VIDEO_FILTERS = [{ name: 'GoPro video', extensions: ['mp4', 'mov', 'MP4', 'MOV'] }]
+const VIDEO_FILTERS = [{ name: 'Video', extensions: ['mp4', 'mov', 'MP4', 'MOV'] }]
 const EXPORT_CRF = 18
 
 // Only one export can run at a time (the renderer already disables the Export button while
@@ -29,9 +34,9 @@ function loadProjectFromFile(path: string): Promise<ProjectPayload> {
   return loadWithRecovery(path, async () => {
     const { response } = await dialog.showMessageBox({
       type: 'warning',
-      message: 'This save cannot be read. Open the previous complete save?',
+      message: chinese ? '无法读取这次保存的工程。要打开上一份完整存档吗？' : 'This save cannot be read. Open the previous complete save?',
       detail: path,
-      buttons: ['Open previous save', 'Cancel'],
+      buttons: chinese ? ['打开上一份存档', '取消'] : ['Open previous save', 'Cancel'],
       defaultId: 0, cancelId: 1
     })
     return response === 0
@@ -39,6 +44,11 @@ function loadProjectFromFile(path: string): Promise<ProjectPayload> {
 }
 
 export function registerIpcHandlers(): void {
+  ipcMain.on('ui:language', (_event, lang) => {
+    chinese = lang === 'zh-CN'
+    PROJECT_FILTERS[0].name = chinese ? 'Telemetry Studio 工程' : 'Telemetry Studio Project'
+    VIDEO_FILTERS[0].name = chinese ? '视频' : 'Video'
+  })
   ipcMain.handle('video:pick', async (): Promise<string[]> => {
     const win = BrowserWindow.getFocusedWindow()
     const options: OpenDialogOptions = { properties: ['openFile', 'multiSelections'], filters: VIDEO_FILTERS }
@@ -65,17 +75,27 @@ export function registerIpcHandlers(): void {
     )
   })
 
-  ipcMain.handle('video:import', async (event, filePaths: string[]): Promise<ImportResult> => {
+  ipcMain.handle('telemetry:pick-vbo', async () => {
+    const win = BrowserWindow.getFocusedWindow()
+    const options: OpenDialogOptions = { properties: ['openFile'], filters: [{ name: 'VBO', extensions: ['vbo', 'VBO'] }] }
+    const result = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+    const path = result.filePaths[0]
+    if (result.canceled || !path) return null
+    if ((await stat(path)).size > 128 * 1024 * 1024) throw new Error('VBO file exceeds 128 MB.')
+    return parseVbo(await readFile(path, 'utf8'), basename(path))
+  })
+
+  ipcMain.handle('video:import', async (event, filePaths: string[], external = false): Promise<ImportResult> => {
     const orderedPaths = orderAndValidateGoProClipPaths(filePaths)
     const probed: ProbedClip[] = []
     for (let i = 0; i < orderedPaths.length; i++) {
       probed.push(
         await probeAndParseClip(orderedPaths[i], i, orderedPaths.length, (progress) => {
           event.sender.send('video:import-progress', progress)
-        })
+        }, external)
       )
     }
-    return buildImportResult(probed)
+    return buildImportResult(probed, external)
   })
 
   // Appends more clips to an already-imported project without re-parsing GPMF for clips that are
@@ -92,9 +112,12 @@ export function registerIpcHandlers(): void {
     }
     const orderedNewPaths = orderedCombinedPaths.slice(existingPaths.length)
 
+    const sources = existing.telemetry.sources
+    const external = Boolean(sources) || existing.telemetry.gpsStream === 'none'
+    const camera = { ...existing.telemetry, ...cameraTrack(existing.telemetry) }
     const existingProbed = existing.clips.map((clip) => ({
       video: clip.video,
-      telemetry: sliceClipTelemetry(clip, existing.telemetry)
+      telemetry: sliceClipTelemetry(clip, camera)
     }))
 
     const totalClips = existing.clips.length + orderedNewPaths.length
@@ -104,10 +127,12 @@ export function registerIpcHandlers(): void {
       newProbed.push(
         await probeAndParseClip(orderedNewPaths[i], clipIndex, totalClips, (progress) => {
           event.sender.send('video:import-progress', progress)
-        })
+        }, external)
       )
     }
-    return buildImportResult([...existingProbed, ...newProbed])
+    const combined = buildImportResult([...existingProbed, ...newProbed], external)
+    if (sources) combined.telemetry = selectSource(combined.telemetry, { ...sources, camera: cameraTrack(combined.telemetry) })
+    return combined
   })
 
   ipcMain.handle('project:save', async (_event, payload: ProjectPayload): Promise<string | null> => {
