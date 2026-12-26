@@ -14,12 +14,47 @@ function utc(text: string): number {
 const fields = (line: string): string[] => line.trim().split(/[\t ]+/)
 const norm = (field: string): string => field.toLowerCase().replace(/[^a-z0-9]/g, '')
 
+// Use only validated fixes to advance the clock. A single damaged clock field
+// can still have plausible coordinates, so check its successor before accepting
+// any advance. Even a sub-second jump can hide many high-rate fixes.
+// A real outage resumes at two successive later times.
+function timeTrack(points: TelemetrySample[], start: number): number {
+  const nextStamp = (clock: number, last: number): number => {
+    if (last < 0) return clock
+    const day = last - last % DAY_MS
+    const midnight = last - day > 18 * 3600000 && clock < 6 * 3600000
+    return day + clock + (midnight ? DAY_MS : 0)
+  }
+  let last = -1, first = -1, kept = 0
+  for (let i = 0; i < points.length; i++) {
+    const point = points[i]
+    const stamp = nextStamp(point.cts, last)
+    if (stamp <= last) continue
+    if (i + 1 < points.length) {
+      const next = nextStamp(points[i + 1].cts, last < 0 ? stamp : last)
+      if (next > last && next < stamp) continue
+    }
+    if (kept === 0) {
+      // Keep the initial pre-lock wait, including a midnight rollover. An
+      // isolated backwards or implausibly early origin cannot shift all fixes.
+      const wait = (stamp - start + DAY_MS) % DAY_MS
+      first = wait < DAY_MS / 2 ? stamp - wait : stamp
+    }
+    if (stamp - first > DAY_MS) continue
+    last = stamp
+    point.cts = stamp - first
+    points[kept++] = point
+  }
+  points.length = kept
+  return (first + DAY_MS) % DAY_MS
+}
+
 // Standard VBOX coordinates are *minutes* north and WEST. Only use degrees if
 // explicitly labelled. A small coordinate can equally well be near Greenwich.
 export function parseVbo(text: string, fileName: string): VboLog {
   let section = ''
   let columns: string[] = []
-  let rows = 0, day = 0, first = -1, last = -1
+  let rows = 0, origin = -1
   const points: TelemetrySample[] = []
   const column = (...keys: string[]): number => columns.findIndex(k => keys.includes(k))
   let time = -1, lat = -1, lon = -1, speed = -1, alt = -1, sats = -1, course = -1, vertical = -1
@@ -55,11 +90,7 @@ export function parseVbo(text: string, fileName: string): VboLog {
     const row = fields(line)
     const clock = utc(row[time])
     if (!Number.isFinite(clock)) continue
-    if (last % DAY_MS > 18 * 3600000 && clock < 6 * 3600000) day += DAY_MS
-    const stamp = clock + day
-    if (first < 0) first = stamp
-    if (stamp <= last || stamp - first > DAY_MS) continue
-    last = stamp
+    if (origin < 0) origin = clock
     const north = Number(row[lat]) / (degrees ? 1 : 60)
     const east = Number(row[lon]) / (degrees ? 1 : -60)
     const mps = Number(row[speed]) / (columns[speed].endsWith('ms') ? 1 : 3.6)
@@ -69,7 +100,7 @@ export function parseVbo(text: string, fileName: string): VboLog {
         Math.abs(north) > 90 || Math.abs(east) > 180 || (!north && !east) ||
         mps < 0 || mps > 200 || (sats >= 0 && (!Number.isInteger(count) || count < 1 || count > 255 || count % 64 === 0))) continue
     const point: TelemetrySample = {
-      cts: stamp - first, lat: north, lon: east, speed2D: mps, altitude,
+      cts: clock, lat: north, lon: east, speed2D: mps, altitude,
       speed3D: Number.isFinite(+row[vertical]) ? Math.hypot(mps, Number(row[vertical]) / 3.6) : mps
     }
     if (sats >= 0) point.satellites = count % 64
@@ -80,8 +111,9 @@ export function parseVbo(text: string, fileName: string): VboLog {
     }
     points.push(point)
   }
+  const startUtcMs = timeTrack(points, origin)
   // Keep valid runs on both sides of an outage; no interpolation through GPS breaks.
   const { samples } = filterGpsTrack(points, { ...DEFAULT_GPS_TRACK_FILTER_OPTIONS, dominantShare: 1 })
   if (samples.length < 2) throw new Error('No usable track. Check the VBO header and GPS fixes.')
-  return { fileName, startUtcMs: first, samples, rows }
+  return { fileName, startUtcMs, samples, rows }
 }

@@ -117,6 +117,12 @@ export default function Sources({ imported, close, apply }: {
         </div>
       </>}
       {showVbo && draft && <>
+        {draft.gSource === 'recorded' && <div className="sources__grid sources__polarity">
+          <label><input type="checkbox" checked={!!draft.invertLateralG}
+            onChange={e => change({ invertLateralG: e.target.checked })} />{t('Invert VBO lateral G')}</label>
+          <label><input type="checkbox" checked={!!draft.invertLongitudinalG}
+            onChange={e => change({ invertLongitudinalG: e.target.checked })} />{t('Invert VBO longitudinal G')}</label>
+        </div>}
         <h3>{t('Time alignment')}</h3>
         <div className="sources__grid">
           <label>{t('Offset (ms)')}<input type="number" step="any" value={draft.offsetMs} onChange={e => change({ offsetMs: Number(e.target.value) })} /></label>

@@ -24,7 +24,7 @@ import { DEFAULT_COMPASS_STYLE } from '@shared/render/drawCompass'
 import { DEFAULT_ACCEL_TIMER_STYLE } from '@shared/render/drawAccelTimer'
 import { FORMULA1_BOLD, FORMULA1_FONT_ID, FORMULA1_REGULAR } from '@shared/render/fonts'
 import { applyThemeToWidget, LAYOUT_THEMES, type LayoutTheme } from '@shared/widgets/themes'
-import { detectLapTiming, nearestLatLon, fastestLapRange } from '@shared/telemetry/laps'
+import { crossingHeadingAt, detectLapTiming, nearestLatLon, fastestLapRange } from '@shared/telemetry/laps'
 import { alignedX, alignedY, type HorizontalAlign, type VerticalAlign } from '@shared/widgets/alignment'
 import { useWidgetStore } from '../store/widgetStore'
 import { useProjectStore } from '../store/projectStore'
@@ -178,6 +178,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
   const currentTimeMs = useProjectStore((s) => s.currentTimeMs)
   const startFinish = useProjectStore((s) => s.startFinish)
   const setStartFinish = useProjectStore((s) => s.setStartFinish)
+  const setLineOptions = useProjectStore((s) => s.setLineOptions)
   const startFinishRadiusM = useProjectStore((s) => s.startFinishRadiusM)
   const setStartFinishRadiusM = useProjectStore((s) => s.setStartFinishRadiusM)
   const crossingAdjustmentsMs = useProjectStore((s) => s.crossingAdjustmentsMs)
@@ -289,9 +290,17 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
     for (const w of targetWidgets) updateWidget(w.id, { locked: nextLocked })
   }
 
+  const heading = startFinish && imported && activeTab === 'widgets'
+    ? crossingHeadingAt(imported.telemetry.samples, startFinish, startFinishRadiusM, currentTimeMs) : null
+  function changeDirection(headingDeg?: number): void {
+    if ((Object.keys(crossingAdjustmentsMs).length || Object.keys(ignoredCrossings).length)
+      && !window.confirm(t('Only edits on matching crossings will be kept. Continue?'))) return
+    setLineOptions({ headingDeg })
+  }
+
   function setGlobalStartFinishHere(): void {
     const latLon = imported ? nearestLatLon(imported.telemetry.samples, currentTimeMs) : null
-    if (latLon) setStartFinish(latLon)
+    if (latLon) setStartFinish({ ...latLon, interpolate: true })
   }
 
   return (
@@ -348,7 +357,21 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
                 onChange={(e) => setStartFinishRadiusM(Number(e.target.value))}
               />
             </label>
-            <span className="field__hint">{t("The car must cross in the usual direction at 1 m/s or faster and leave this radius before another crossing counts. Reduce the radius if a nearby section triggers a false lap.")}</span>
+            <label className="field field--checkbox">
+              <input type="checkbox" checked={!!startFinish.interpolate}
+                onChange={e => setLineOptions({ interpolate: e.target.checked })} />
+              <span>{t('Interpolate crossing time')}</span>
+            </label>
+            <div className="property-panel__add-row">
+              <button className="property-panel__add" disabled={heading === null}
+                onClick={() => heading !== null && changeDirection(heading)}>{t('Lock current direction')}</button>
+              {startFinish.headingDeg !== undefined && <button className="property-panel__delete"
+                onClick={() => changeDirection()}>{t('Auto')}</button>}
+            </div>
+            <span className="field__hint">{startFinish.headingDeg === undefined
+              ? t('Automatic direction. Pause near the line while moving to lock a direction.')
+              : t('Locked heading') + ' ' + startFinish.headingDeg.toFixed(1) + '°'}</span>
+            <span className="field__hint">{t('A new crossing requires leaving the radius and passing through the line in the chosen direction.')}</span>
           </>
         )}
       </div>
@@ -1987,7 +2010,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
           <span className="field__hint">{t(imported?.telemetry.sources?.gSource === 'gps'
             ? 'Estimated from speed and heading changes. GPS noise can affect the result.'
             : imported?.telemetry.sources?.gSource === 'recorded'
-              ? 'Using lateral and longitudinal G recorded in the VBO file.'
+              ? 'Using recorded VBO G. Change either sign in Sources.'
               : "GPS turns and speed changes help orient the GoPro accelerometer. Right turns move the dot right, acceleration moves it up and braking moves it down.")}</span>
 
           <label className="field">

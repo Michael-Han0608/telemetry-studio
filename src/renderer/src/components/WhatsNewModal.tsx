@@ -92,6 +92,13 @@ function WhatsNewModal({ isOpen, changelog, onClose }: Props): React.JSX.Element
         <div className="whats-new__scroll">
           {language === 'zh-CN' ? <>
             <div className="whats-new__body">
+              <h2>0.2.3 · 计时和遥测可靠性</h2>
+              <ul>
+                <li>追加视频时，手动微调和删除标记只保留在原过线点。新设起终点默认启用过线时间插值，旧工程沿用原设置。正反向都跑过时，可在过线画面锁定方向。</li>
+                <li>预览和导出时，IMU 断流会隐藏受影响的读数。自动校准使用多个独立时段核对轴向。</li>
+                <li>VBO 导入会跳过孤立的异常时间戳。可在“数据源”中分别反转记录仪的横向和纵向 G 值。</li>
+                <li>恢复工程后再次保存时，缺少视频或遥测损坏的存档不会覆盖可用备份。</li>
+              </ul>
               <h2>0.2.2 · 外部遥测与简体中文</h2>
               <ul>
                 <li>通过“视频与 VBO”导入普通 MP4 或 MOV。在“数据源”中添加 VBO，检查定位质量、对齐时间并选择 G 值来源。</li>

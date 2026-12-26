@@ -1,6 +1,7 @@
 import type { ImuSample, TelemetryData, TelemetrySample } from '../types'
 import { findBracketIndex, gaussianSmoothedValueAt, positionAt, projectTrack, smoothTrackPoints, type ProjectedPoint } from './interpolate'
 import { applyCalibration, calibrateAxes, GRAVITY_MPS2, type AutoAxisCalibration, type AxisCalibration } from './imuCalibration'
+import { imuStream } from './imuContinuity'
 import { distanceMeters } from './laps'
 import { canConnectGpsSamples } from './gpsContinuity'
 
@@ -75,6 +76,12 @@ export interface TelemetrySampler {
   /** Whether the session had ACCL data to calibrate against at all -- widgets show an
    *  "unavailable" state instead of a misleading reading when this is false. */
   hasImuData: boolean
+  hasAccelAt: (cts: number) => boolean
+  hasGyroAt: (cts: number) => boolean
+  hasGravityAt: (cts: number) => boolean
+  hasGForceAt: (cts: number) => boolean
+  hasRollAt: (cts: number) => boolean
+  hasRollData: boolean
   /** Logged and computed G follow GPS coverage; neither implies a roll sensor. */
   gFollowsGps: boolean
   /** Axis mapping auto-detected once for this session (see imuCalibration.ts). Callers can pass
@@ -293,13 +300,19 @@ export function createTelemetrySampler(telemetry: TelemetryData): TelemetrySampl
     return { totalDistanceM, maxSpeedMps }
   }
 
-  const accel = telemetry.accel
-  const gravity = telemetry.gravity
-  const defaultAxisCalibration = calibrateAxes(accel, gravity, samples)
+  const acceleration = imuStream(telemetry.accel)
+  const rotation = imuStream(telemetry.gyro)
+  const gravity = imuStream(telemetry.gravity, true)
+  const accel = acceleration.samples
+  const defaultAxisCalibration = calibrateAxes(acceleration, gravity.samples, samples)
 
   const gSource = telemetry.sources?.gSource ?? 'camera'
   const gpsG = gSource === 'camera' ? null : samples.map((s, i): GForceHistoryPoint => {
-    if (gSource === 'recorded') return { cts: s.cts, lateralG: s.lateralG ?? 0, longitudinalG: s.longitudinalG ?? 0 }
+    if (gSource === 'recorded') return {
+      cts: s.cts,
+      lateralG: (s.lateralG ?? 0) * (telemetry.sources?.invertLateralG ? -1 : 1),
+      longitudinalG: (s.longitudinalG ?? 0) * (telemetry.sources?.invertLongitudinalG ? -1 : 1)
+    }
     // Estimate dv/dt and v*d(course)/dt on a short baseline within this GPS segment.
     // atan2 of cross and dot takes the short arc even when heading wraps at North.
     const range = smoothingRanges[i]
@@ -323,11 +336,12 @@ export function createTelemetrySampler(telemetry: TelemetryData): TelemetrySampl
         lateralG: smoothGpsValueAt(gpsG, cts, smoothingMs, p => p.lateralG)
       }
     }
-    if (accel.length === 0) return { lateralG: 0, longitudinalG: 0 }
+    const range = acceleration.rangeAt(cts)
+    if (!range) return { lateralG: 0, longitudinalG: 0 }
     const cal = calibrationOverride ?? defaultAxisCalibration
     const window = Math.max(MIN_SMOOTHING_MS, smoothingMs)
-    const longitudinalMps2 = gaussianSmoothedValueAt(accel, cts, window, (s: ImuSample) => applyCalibration(s, cal).longitudinal)
-    const lateralMps2 = gaussianSmoothedValueAt(accel, cts, window, (s: ImuSample) => applyCalibration(s, cal).lateral)
+    const longitudinalMps2 = gaussianSmoothedValueAt(accel, cts, window, (s: ImuSample) => applyCalibration(s, cal).longitudinal, range)
+    const lateralMps2 = gaussianSmoothedValueAt(accel, cts, window, (s: ImuSample) => applyCalibration(s, cal).lateral, range)
     return { longitudinalG: longitudinalMps2 / GRAVITY_MPS2, lateralG: lateralMps2 / GRAVITY_MPS2 }
   }
 
@@ -338,10 +352,11 @@ export function createTelemetrySampler(telemetry: TelemetryData): TelemetrySampl
       const start = Math.max(smoothingRanges[end].start, findBracketIndex(gpsG, cts - windowMs))
       return gpsG.slice(start, end + 1).filter(p => p.cts >= cts - windowMs)
     }
-    if (accel.length === 0) return []
+    const range = acceleration.rangeAt(cts)
+    if (!range) return []
     const cal = calibrationOverride ?? defaultAxisCalibration
     const startCts = cts - windowMs
-    const startIdx = findBracketIndex(accel, startCts)
+    const startIdx = Math.max(range.start, findBracketIndex(accel, startCts))
     const endIdx = findBracketIndex(accel, cts)
     const points: GForceHistoryPoint[] = []
     for (let i = startIdx; i <= endIdx; i++) {
@@ -355,13 +370,15 @@ export function createTelemetrySampler(telemetry: TelemetryData): TelemetrySampl
   function rollAngleAt(cts: number, smoothingMs = DEFAULT_ROLL_SMOOTHING_MS, calibrationOverride?: AxisCalibration): RollAngleReading {
     const cal = calibrationOverride ?? defaultAxisCalibration
     const window = Math.max(MIN_SMOOTHING_MS, smoothingMs)
-    const source = gravity.length > 0 ? gravity : accel
-    if (source.length === 0) return { degrees: 0, source: 'accelFallback' }
+    const gravRange = gravity.rangeAt(cts)
+    const range = gravRange ?? acceleration.rangeAt(cts)
+    if (!range) return { degrees: 0, source: 'accelFallback' }
+    const source = gravRange ? gravity.samples : accel
 
-    const lateral = gaussianSmoothedValueAt(source, cts, window, (s: ImuSample) => applyCalibration(s, cal).lateral)
-    const vertical = gaussianSmoothedValueAt(source, cts, window, (s: ImuSample) => applyCalibration(s, cal).vertical)
+    const lateral = gaussianSmoothedValueAt(source, cts, window, (s: ImuSample) => applyCalibration(s, cal).lateral, range)
+    const vertical = gaussianSmoothedValueAt(source, cts, window, (s: ImuSample) => applyCalibration(s, cal).vertical, range)
     const degrees = (Math.atan2(lateral, vertical) * 180) / Math.PI
-    return { degrees, source: gravity.length > 0 ? 'gravity' : 'accelFallback' }
+    return { degrees, source: gravRange ? 'gravity' : 'accelFallback' }
   }
 
   return {
@@ -378,6 +395,12 @@ export function createTelemetrySampler(telemetry: TelemetryData): TelemetrySampl
     speedAt: (cts: number, smoothingMs = DEFAULT_SPEED_SMOOTHING_MS) =>
       hasPositionAt(cts) ? smoothGpsValueAt(samples, cts, smoothingMs, (s) => s.speed2D) : 0,
     hasImuData: accel.length > 0,
+    hasAccelAt: acceleration.hasAt,
+    hasGyroAt: rotation.hasAt,
+    hasGravityAt: gravity.hasAt,
+    hasGForceAt: gpsG ? hasPositionAt : acceleration.hasAt,
+    hasRollAt: cts => gravity.hasAt(cts) || acceleration.hasAt(cts),
+    hasRollData: gravity.samples.length > 0 || accel.length > 0,
     gFollowsGps: gpsG !== null,
     defaultAxisCalibration,
     gForceAt,

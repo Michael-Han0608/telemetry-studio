@@ -529,6 +529,7 @@ export const telemetryDataSchema = z.object({
       fileName: z.string(), startUtcMs: z.number(), rows: z.number().int().positive(), samples: z.array(telemetrySampleSchema).min(2)
     }),
     useLog: z.boolean(), gSource: z.enum(['camera', 'gps', 'recorded']),
+    invertLateralG: z.boolean().optional(), invertLongitudinalG: z.boolean().optional(),
     offsetMs: z.number(), driftMs: z.number()
   }).optional(),
   samples: z.array(telemetrySampleSchema),
@@ -552,7 +553,10 @@ export const projectFileSchema = z.object({
   gpsTrackFilterVersion: z.number().int().nonnegative().optional(),
   widgets: z.array(widgetSchema),
   /** One start/finish line shared by every widget that needs lap/sector detection. */
-  startFinish: latLonSchema.nullable(),
+  startFinish: latLonSchema.extend({
+    interpolate: z.boolean().optional(),
+    headingDeg: z.number().min(0).max(360).optional()
+  }).nullable(),
   sectorTiming: sectorTimingSchema,
   excludedLaps: z.record(z.string(), z.boolean()).default({}),
   // .default(...) -- added after the project file format shipped, so an already-saved project (which

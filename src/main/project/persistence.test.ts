@@ -95,13 +95,35 @@ describe('project persistence', () => {
     const camera = payload.imported.telemetry
     const samples = continuousGpsTrack(0, 40).map(p => ({ ...p, headingDeg: 30, satellites: 12, lateralG: 0.2, longitudinalG: -0.5 }))
     const sources = attachLog(camera, { samples, fileName: 'log.vbo', rows: 40, startUtcMs: 5000 })
-    payload.imported.telemetry = selectSource(camera, { ...sources, offsetMs: -2000, driftMs: 100 })
+    payload.imported.telemetry = selectSource(camera, { ...sources, offsetMs: -2000, driftMs: 100, invertLateralG: true })
     const file = join(dir, 'external.gpo')
     await saveProjectToFile(file, payload)
     const loaded = (await loadProjectFromFile(file)).imported
     expect(loaded).toEqual(payload.imported)
     expect(selectSource(loaded.telemetry, { ...loaded.telemetry.sources!, useLog: false }).samples).toEqual(camera.samples)
-    expect(createTelemetrySampler(loaded.telemetry).gForceAt(5000).lateralG).toBeCloseTo(0.2)
+    expect(createTelemetrySampler(loaded.telemetry).gForceAt(5000).lateralG).toBeCloseTo(-0.2)
+  })
+
+  it('persists raw identities independently of crossing interpolation when reopening', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gpo-interpolation-'))
+    dirs.push(dir)
+    const payload = makePayload(dir, 1, { '1': 40 })
+    payload.ignoredCrossings = { '0': true }
+    payload.startFinish = { lat: 51.5, lon: -0.1, interpolate: true, headingDeg: 0 }
+    payload.imported.telemetry.samples = [0, 12000].flatMap(time =>
+      Array.from({ length: 20 }, (_, i) => ({
+        cts: time + 100 * i, lat: 51.5 + (i - 2.3) / 111195, lon: -0.1, speed2D: 10, speed3D: 10, altitude: 0
+      })))
+    const file = join(dir, 'time.gpo')
+    await saveProjectToFile(file, payload)
+    expect(JSON.parse(readFileSync(file, 'utf8')).crossingReferenceTimes).toEqual([200, 12200])
+    const loaded = await loadProjectFromFile(file)
+    expect(loaded.startFinish).toEqual(payload.startFinish)
+    expect(loaded.ignoredCrossings).toEqual({ '0': true })
+    expect(loaded.crossingAdjustmentsMs).toEqual({ '1': 40 })
+    const timing = detectLapTiming(loaded.imported.telemetry.samples, loaded.startFinish!, 15,
+      loaded.crossingAdjustmentsMs, loaded.ignoredCrossings)
+    expect(timing.crossings[0]).toBeCloseTo(12270, 3)
   })
 
   it('saves manual result decisions separately from deleted crossings and defaults older projects to no exclusions', async () => {
@@ -540,6 +562,28 @@ describe('snapshot publication', () => {
     expect((await fs.readdir(dir)).filter(p => p.endsWith('.tmp') || p.endsWith('.telemetry.json'))).toHaveLength(1)
     await saveProjectToFile(path, b)
     expect((await loadProjectFromFile(path)).imported).toEqual(b.imported)
+  })
+
+  it('keeps the readable backup after recovery and overwrite when the current video goes offline', async () => {
+    const dir = await fs.mkdtemp(join(tmpdir(), 'offline-recording-'))
+    try {
+      const path = join(dir, 'recover.gpo')
+      const a = makePayload(dir)
+      const b = makePayload(dir, 2)
+      await saveProjectToFile(path, a)
+      await saveProjectToFile(path, b)
+      await fs.rename(b.imported.clips[1].video.path, join(dir, 'moved.mp4'))
+      await expect(loadProjectFromFile(path)).rejects.toThrow('Source video not found')
+      const recovered = await loadWithRecovery(path, async () => true)
+      expect(recovered.imported).toEqual(a.imported)
+      const previous = await fs.readFile(path + '.previous', 'utf8')
+      await saveProjectToFile(path, recovered)
+      expect(await fs.readFile(path + '.previous', 'utf8')).toBe(previous)
+      await fs.writeFile(path, '{')
+      expect((await loadWithRecovery(path, async () => true)).imported).toEqual(a.imported)
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true })
+    }
   })
 
   it('serializes autosaves, detects mixed data, recovers on consent and clears only its own generations', async () => {

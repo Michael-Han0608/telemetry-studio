@@ -1,5 +1,5 @@
 import { readFile } from 'fs/promises'
-import { backupPath, digest, queueProject, readTelemetry, saveSnapshot } from './snapshots'
+import { backupPath, digest, queueProject, readProjectInputs, saveSnapshot } from './snapshots'
 import { existsSync } from 'fs'
 import { basename } from 'path'
 import { v4 as uuidv4 } from 'uuid'
@@ -7,7 +7,7 @@ import { parseProjectFile, telemetryDataSchema, type ProjectFile } from '../../s
 import type { ProjectPayload, WidgetInstance } from '../../shared/types'
 import { findLrvSibling } from '../video/lrv'
 import { filterGpsTrack, GPS_TRACK_FILTER_VERSION } from '../../shared/telemetry/gpsTrackFilter'
-import { detectLapCrossings, legacyLapCrossingsForMigration } from '../../shared/telemetry/laps'
+import { crossingReferences, legacyLapCrossingsForMigration, remapCrossingEdits } from '../../shared/telemetry/laps'
 
 export async function saveProjectToFile(projectPath: string, payload: ProjectPayload): Promise<void> {
   return queueProject(projectPath, () => saveProject(projectPath, payload))
@@ -31,7 +31,7 @@ async function saveProject(projectPath: string, payload: ProjectPayload): Promis
     startFinishRadiusM: payload.startFinishRadiusM,
     crossingAdjustmentsMs: payload.crossingAdjustmentsMs,
     crossingReferenceTimes: payload.startFinish
-      ? detectLapCrossings(payload.imported.telemetry.samples, payload.startFinish, payload.startFinishRadiusM) : [],
+      ? crossingReferences(payload.imported.telemetry.samples, payload.startFinish, payload.startFinishRadiusM) : [],
     ignoredCrossings: payload.ignoredCrossings,
     trimStartMs: payload.trimStartMs,
     trimEndMs: payload.trimEndMs,
@@ -72,13 +72,7 @@ async function openProject(projectPath: string): Promise<ProjectPayload> {
     }
   }))
 
-  const missingClip = clips.find((clip) => !existsSync(clip.video.path))
-  if (missingClip) {
-    throw new Error(`Source video not found: ${missingClip.video.path}`)
-  }
-
-  const rawTelemetry = JSON.parse(await readTelemetry(projectPath, project))
-  const telemetry = telemetryDataSchema.parse(rawTelemetry)
+  const telemetry = await readProjectInputs(projectPath, project)
   const originalCrossings = project.crossingReferenceTimes ?? (project.startFinish
     ? legacyLapCrossingsForMigration(telemetry.samples, project.startFinish, project.startFinishRadiusM) : [])
   // Already-filtered caches must round-trip without reclassification, including packets that spill
@@ -99,18 +93,7 @@ async function openProject(projectPath: string): Promise<ProjectPayload> {
   // Corrections are indexed by RAW detection order. If cleanup removes an early false crossing,
   // retain later corrections only at the same timestamp, never at their now-shifted old index.
   const crossings = project.startFinish
-    ? detectLapCrossings(telemetry.samples, project.startFinish, project.startFinishRadiusM) : []
-  const unchanged = originalCrossings.length === crossings.length && originalCrossings.every((time, i) => time === crossings[i])
-  const remap = <T>(corrections: Record<string, T>): Record<string, T> => {
-    if (unchanged) return corrections
-    const indices = new Map(crossings.map((time, i) => [time, i]))
-    const mapped: Record<string, T> = {}
-    for (const [key, value] of Object.entries(corrections)) {
-      const newIndex = indices.get(originalCrossings[Number(key)])
-      if (newIndex !== undefined) mapped[String(newIndex)] = value
-    }
-    return mapped
-  }
+    ? crossingReferences(telemetry.samples, project.startFinish, project.startFinishRadiusM) : []
 
   return {
     imported: { clips, telemetry },
@@ -120,8 +103,7 @@ async function openProject(projectPath: string): Promise<ProjectPayload> {
     // Timestamp pairs match only their original interval; no raw-index migration is needed.
     excludedLaps: project.excludedLaps,
     startFinishRadiusM: project.startFinishRadiusM,
-    crossingAdjustmentsMs: remap(project.crossingAdjustmentsMs),
-    ignoredCrossings: remap(project.ignoredCrossings),
+    ...remapCrossingEdits(originalCrossings, crossings, project.crossingAdjustmentsMs, project.ignoredCrossings),
     trimStartMs: project.trimStartMs,
     trimEndMs: project.trimEndMs,
     defaultFontFamily: project.defaultFontFamily

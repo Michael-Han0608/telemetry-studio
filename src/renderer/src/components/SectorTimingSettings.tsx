@@ -84,7 +84,7 @@ export default function SectorTimingSettings(): React.JSX.Element {
         onChange={(s2) => setSettings({ ...settings, s2 })} />
       <div className="sector-marker-editor">
         <span className="field__hint">{t("S3 end = lap start/finish. Changing this also changes lap detection.")}</span>
-        <button className="property-panel__add" disabled={!current} onClick={() => current && setFinish(current)}>{t("Set S3 / finish here")}</button>
+        <button className="property-panel__add" disabled={!current} onClick={() => current && setFinish({ ...current, interpolate: true })}>{t("Set S3 / finish here")}</button>
       </div>
       {!current && <span className="field__hint">{t("No reliable GPS at the current frame. Choose a frame with GPS to set a marker.")}</span>}
     </>}

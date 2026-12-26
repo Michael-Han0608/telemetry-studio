@@ -38,6 +38,41 @@ describe('VBOX recordings', () => {
     expect(log.samples[0].lon).toBe(116)
   })
 
+  it.each(['130000 0 0 0 36', '130000 12 2400 -6960 36', '235959 12 NaN 0 36'])(
+    'does not let an isolated clock jump discard later fixes (%s)', row => {
+      const fixes = Array.from({ length: 10 }, (_, i) => (120000 + i) + ' 12 2400 -6960 36')
+      fixes.splice(4, 0, row)
+      const parsed = read('time sats lat long velocity', fixes)
+      expect(parsed.rows).toBe(11)
+      expect(parsed.samples.map(p => p.cts)).toEqual(Array.from({ length: 10 }, (_, i) => 1000 * i))
+    }
+  )
+
+  it('rejects even a sub-second clock spike before it can displace high-rate fixes', () => {
+    const times = Array.from({ length: 25 }, (_, i) => i * 40)
+    const fixes = times.map(ms => (120000 + ms / 1000).toFixed(2) + ' 12 2400 -6960 36')
+    fixes.splice(4, 0, '120000.95 12 2400 -6960 36')
+    const log = read('time sats lat long velocity', fixes)
+    expect(log.samples.map(p => p.cts)).toEqual(times)
+  })
+
+  it('keeps a pre-lock wait across midnight and ignores a false rollover and delayed packet', () => {
+    const log = read('time sats lat long velocity', [
+      '235959.88 0 0 0 0', '000000.00 10 2400 -6960 36', '000000.04 10 2400 -6960 36',
+      '235959.96 10 2400 -6960 36', '235959.99 0 0 0 0', '000000.08 10 2400 -6960 36'
+    ])
+    expect(log.startUtcMs).toBe(86399880)
+    expect(log.samples.map(p => p.cts)).toEqual([120, 160, 200])
+  })
+
+  it('retains a genuine gap and does not count a broken row as midnight', () => {
+    const log = read('time sats lat long velocity', [
+      '235950 10 2400 -6960 36', '000001 0 0 0 0', '235951 10 2400 -6960 36',
+      '000100 10 2400 -6960 36', '000101 10 2400 -6960 36'
+    ])
+    expect(log.samples.map(p => p.cts)).toEqual([0, 1000, 70000, 71000])
+  })
+
   it('rejects unrecognised headers, mixed units and a log with no usable fixes', () => {
     expect(() => read('time lat long', [])).toThrow(/velocity/)
     expect(() => read('time lat_deg long velocity', [])).toThrow(/units/)

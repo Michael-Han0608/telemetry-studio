@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { TelemetrySample } from '../types'
-import { detectLapCrossings, detectLapCrossingsDetailed, fastestLapRange, getLapStateAt, lapTimesFromCrossings, legacyLapCrossingsForMigration, nearestLatLon } from './laps'
+import { crossingHeadingAt, detectLapCrossings, detectLapCrossingsDetailed, fastestLapRange, getLapStateAt, lapTimesFromCrossings, legacyLapCrossingsForMigration, nearestLatLon } from './laps'
 // Numbering convention under test: the first crossing (e.g. the moment the user scrubs to the
 // line and marks it) starts Lap 1 immediately -- there's no separate untimed "Lap 0/out-lap"
 // segment before it, so setting the start/finish never appears to "jump to Lap 2" right away.
@@ -85,6 +85,44 @@ describe('detectLapCrossings', () => {
     const samples = [at(0, -10), at(100, -1), at(200, 0), at(300, 0), at(600, 10)]
     samples[3].lat += 1
     expect(detectLapCrossings(samples, startFinish)).toEqual([])
+  })
+
+  it('keeps a crossing on a continuous sharp bend without accepting a reversal', () => {
+    const bend = Array.from({ length: 25 }, (_, i) => {
+      const a = (i - 12) * 0.2
+      return { ...at(i * 100, 5 * Math.sin(a)), lon: startFinish.lon + 5 * (1 - Math.cos(a)) / (111195 * Math.cos(startFinish.lat * Math.PI / 180)) }
+    })
+    expect(detectLapCrossings(bend, startFinish)).toEqual([1200])
+    expect(detectLapCrossings(bend.map((_, i) => at(i * 100, Math.abs(i - 12))), startFinish)).toEqual([])
+  })
+
+  it('accepts a slow, steady pass and a crossing soon after GPS recovery, using only connected fixes', () => {
+    const slow = Array.from({ length: 41 }, (_, i) => at(i * 100, (i - 20) * 0.08, 0.8))
+    expect(detectLapCrossings(slow, startFinish)).toEqual([2000])
+    const afterGap = [at(0, -50), ...Array.from({ length: 10 }, (_, i) => at(5000 + i * 100, i - 2))]
+    expect(detectLapCrossings(afterGap, startFinish)).toEqual([5200])
+    expect(detectLapCrossings([at(0, -10), at(5000, 0), at(5100, 1)], startFinish)).toEqual([])
+  })
+
+  it('locks the user-selected direction independently of the majority and refuses a parked fix', () => {
+    const samples = [0, 20000, 40000].flatMap((start, i) => [-20, -10, 0, 10, 20]
+      .map((m, j) => at(start + j * 1000, i === 1 ? -m : m)))
+    const headingDeg = crossingHeadingAt(samples, startFinish, 15, 22000)
+    expect(headingDeg).toBeCloseTo(180)
+    expect(detectLapCrossings(samples, startFinish)).toEqual([2000, 42000])
+    expect(detectLapCrossings(samples, { ...startFinish, headingDeg: headingDeg! })).toEqual([22000])
+    expect(crossingHeadingAt(samples, startFinish, 15, 10000)).toBeNull()
+    expect(crossingHeadingAt(samples, startFinish, 15, 0)).toBeNull()
+    expect(crossingHeadingAt(samples.map(p => ({ ...p, speed2D: 0 })), startFinish, 15, 22000)).toBeNull()
+  })
+
+  it('separates the original sample, interpolated crossing and manual time', () => {
+    const points = [-2.3, -1.3, -0.3, 0.7, 1.7].map((m, i) => at(i * 100, m))
+    expect(detectLapCrossings(points, startFinish)).toEqual([200])
+    const [pass] = detectLapCrossingsDetailed(points, { ...startFinish, interpolate: true }, 15, 10000, { '0': 40 })
+    expect(pass.rawCts).toBe(200)
+    expect(pass.crossingCts).toBeCloseTo(230, 4)
+    expect(pass.cts).toBeCloseTo(270, 4)
   })
 
   it('detects one crossing per lap for a clean looped track', () => {

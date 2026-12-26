@@ -175,13 +175,14 @@ function WidgetCanvas({
     let headingReading
     let accelRunState
     if (widget.type === 'gForceDiagram') {
-      if (sampler.gFollowsGps && !sampler.hasPositionAt(currentTimeMs)) return
+      if ((sampler.gFollowsGps || sampler.hasImuData) && !sampler.hasGForceAt(currentTimeMs)) return
       const cal = widget.style.useManualAxes
         ? buildManualCalibration(widget.style.verticalAxis, widget.style.longitudinalAxis, widget.style.verticalInverted, widget.style.longitudinalInverted, widget.style.lateralInverted)
         : undefined
       gForceReading = sampler.gForceAt(currentTimeMs, widget.style.smoothingMs, cal)
       gForceHistory = sampler.gForceHistoryAt(currentTimeMs, widget.style.trailDurationMs, cal)
     } else if (widget.type === 'rollAngle') {
+      if (sampler.hasRollData && !sampler.hasRollAt(currentTimeMs)) return
       const cal = widget.style.useManualAxes
         ? buildManualCalibrationForRoll(widget.style.verticalAxis, widget.style.lateralAxis, widget.style.verticalInverted, widget.style.lateralInverted)
         : undefined
@@ -226,7 +227,7 @@ function WidgetCanvas({
       gForceReading,
       gForceHistory,
       rollAngleReading,
-      hasImuData: widget.type === 'gForceDiagram' ? sampler.gFollowsGps || sampler.hasImuData : sampler.hasImuData,
+      hasImuData: widget.type === 'gForceDiagram' ? sampler.gFollowsGps || sampler.hasImuData : sampler.hasRollData,
       elevationReading,
       elevationProfile: sampler.elevationProfile,
       distanceReading,

@@ -1,4 +1,4 @@
-import type { CrossingAdjustments, CrossingIgnoreSet, LapExclusionSet, LatLon, SectorTimingSettings, TelemetryData, WidgetInstance } from '../../shared/types'
+import type { CrossingAdjustments, CrossingIgnoreSet, LapExclusionSet, SectorTimingSettings, TimingLine, TelemetryData, WidgetInstance } from '../../shared/types'
 
 export interface FrameWorkerData {
   /** Transparent MOV takes straight RGBA from preview-sized widget viewports. */
@@ -7,7 +7,7 @@ export interface FrameWorkerData {
   height: number
   widgets: WidgetInstance[]
   telemetry: TelemetryData
-  startFinish: LatLon | null
+  startFinish: TimingLine | null
   startFinishRadiusM: number
   sectorTiming?: SectorTimingSettings
   excludedLaps?: LapExclusionSet

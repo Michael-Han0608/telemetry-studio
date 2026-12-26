@@ -1,4 +1,5 @@
 import type { ImuSample, TelemetrySample } from '../types'
+import { imuStream } from './imuContinuity'
 import { canConnectGpsSamples, isGpsRangeContinuous } from './gpsContinuity'
 import { findBracketIndex } from './interpolate'
 
@@ -70,7 +71,11 @@ const GPS_HALF_WINDOW_MS = 350
 const IMU_HALF_WINDOW_MS = 160
 const MIN_CONFIDENT_SAMPLES = 20
 
+type ImuStream = ReturnType<typeof imuStream>
+
 interface Motion {
+  start: number
+  end: number
   longitudinal: number
   lateral: number | null
   imu: [number, number]
@@ -78,7 +83,8 @@ interface Motion {
 
 // GPS bearings between individual fixes are noisy. Use chords on both sides of the
 // same moving fix and a short ACCL average centred on it (no extrapolation at gaps).
-function sampleMotion(accel: ImuSample[], gps: TelemetrySample[], axes: Axis[]): Motion[] {
+function sampleMotion(continuous: ImuStream, gps: TelemetrySample[], axes: Axis[]): Motion[] {
+  const accel = continuous.samples
   if (!accel.length || gps.length < 3) return []
   const motion: Motion[] = []
   // Short clips may not even span one pair of 350 ms chords. Retain a tentative
@@ -89,7 +95,7 @@ function sampleMotion(accel: ImuSample[], gps: TelemetrySample[], axes: Axis[]):
       if (Math.min(a.speed2D, b.speed2D) < MIN_MOVING_MPS || !canConnectGpsSamples(a, b)) continue
       const s = accel[findBracketIndex(accel, b.cts)]
       if (s.cts < a.cts || s.cts > b.cts) continue
-      motion.push({ longitudinal: 1000 * (b.speed2D - a.speed2D) / (b.cts - a.cts), lateral: null,
+      motion.push({ start: a.cts, end: b.cts, longitudinal: 1000 * (b.speed2D - a.speed2D) / (b.cts - a.cts), lateral: null,
         imu: [axisValue(s, axes[0]), axisValue(s, axes[1])] })
     }
     return motion
@@ -117,14 +123,16 @@ function sampleMotion(accel: ImuSample[], gps: TelemetrySample[], axes: Axis[]):
 
     let first = 0, second = 0, count = 0
     const start = p.cts - IMU_HALF_WINDOW_MS, end = p.cts + IMU_HALF_WINDOW_MS
-    for (let j = findBracketIndex(accel, start); j < accel.length && accel[j].cts <= end; j++) {
+    const range = continuous.rangeAt(p.cts)
+    if (!range) continue
+    for (let j = Math.max(range.start, findBracketIndex(accel, start)); j <= range.end && accel[j].cts <= end; j++) {
       const s = accel[j]
       if (s.cts < start) continue
       first += axisValue(s, axes[0])
       second += axisValue(s, axes[1])
       count++
     }
-    if (count) motion.push({ longitudinal, lateral: hasHeading && Math.abs(lateral) <= 30 ? lateral : null,
+    if (count) motion.push({ start: a.cts, end: b.cts, longitudinal, lateral: hasHeading && Math.abs(lateral) <= 30 ? lateral : null,
       imu: [first / count, second / count] })
   }
   return motion
@@ -147,39 +155,65 @@ function correlation(rows: Motion[], reference: 'longitudinal' | 'lateral', axis
   const varX = xx / n - (x / n) ** 2
   const varY = yy / n - (y / n) ** 2
   if (varX < 0.25 ** 2 || varY < 0.1 ** 2) return 0
-  const r = (xy / n - (x / n) * (y / n)) / Math.sqrt(varX * varY)
-  return Math.abs(r) >= (n < MIN_CONFIDENT_SAMPLES ? 0.6 : 0.15) ? r : 0
+  return (xy / n - (x / n) * (y / n)) / Math.sqrt(varX * varY)
+}
+
+// Dense windows give smooth estimates but overlapping chords are not independent
+// observations. Verify each sign on disjoint windows and count actual motion.
+function evidence(rows: Motion[], reference: 'longitudinal' | 'lateral') {
+  let last = -Infinity
+  const separate = rows.filter(row => {
+    if (row.start < last) return false
+    last = row.end
+    return true
+  })
+  const enough = separate.length >= MIN_CONFIDENT_SAMPLES
+    && separate.filter(row => Math.abs(row[reference]!) >= 1).length >= 4
+  const scores = [0, 1].map(axis => {
+    const dense = correlation(rows, reference, axis)
+    if (Math.abs(dense) < (enough ? 0.35 : 0.6)) return 0
+    // Very short, strong signals can suggest a mapping but never earn confidence.
+    if (separate.length < 4) return dense
+    const check = correlation(separate, reference, axis)
+    if (check * dense <= 0 || Math.abs(check) < 0.35) return 0
+    return Math.sign(dense) * Math.min(Math.abs(check), Math.abs(dense))
+  })
+  return { scores, enough }
 }
 
 /** Score both possible horizontal mappings once per session. Prefer straight-line
  * braking for dv/dt: cornering forces often dwarf longitudinal acceleration.
  * Either GPS reference can establish the axis order by itself, but only its own
  * correlation can establish a sign. Keep the deterministic fallback on no evidence. */
-export function calibrateAxes(accel: ImuSample[], gravity: ImuSample[], gpsSamples: TelemetrySample[]): AutoAxisCalibration {
-  const vertical = detectVerticalAxis(accel, gravity)
+export function calibrateAxes(input: ImuSample[] | ImuStream, gravity: ImuSample[], gpsSamples: TelemetrySample[]): AutoAxisCalibration {
+  const accel = Array.isArray(input) ? imuStream(input) : input
+  const vertical = detectVerticalAxis(accel.samples, gravity)
   const axes = ([0, 1, 2] as const).filter(a => a !== vertical.axis)
   const motion = sampleMotion(accel, gpsSamples, axes)
   const withHeading = motion.filter(row => row.lateral !== null)
   const straights = withHeading.filter(row => Math.abs(row.lateral!) < 2)
-  const lateral = axes.map((_, i) => correlation(withHeading, 'lateral', i))
-  let longitudinal = axes.map((_, i) => correlation(straights, 'longitudinal', i))
-  if (straights.length < MIN_CONFIDENT_SAMPLES || !longitudinal.some(Boolean)) {
-    longitudinal = axes.map((_, i) => correlation(motion, 'longitudinal', i))
-  }
+  const turns = evidence(withHeading, 'lateral')
+  // Coasting on a straight provides little information about the forward axis.
+  // Prefer pronounced acceleration/braking only when enough windows support it.
+  let speed = evidence(straights.filter(row => Math.abs(row.longitudinal) >= 1.5), 'longitudinal')
+  if (!speed.enough || !speed.scores.some(Boolean)) speed = evidence(straights, 'longitudinal')
+  if (!speed.enough || !speed.scores.some(Boolean)) speed = evidence(motion, 'longitudinal')
 
+  const lateral = turns.scores, longitudinal = speed.scores
   const difference = (longitudinal[0] ** 2 + lateral[1] ** 2) - (longitudinal[1] ** 2 + lateral[0] ** 2)
-  const forward = difference < 0 ? 1 : 0
+  // Do not flip the axis order on a near-tie.
+  const forward = difference < -0.1 ? 1 : 0
   const right = 1 - forward
-  const confident = motion.length >= MIN_CONFIDENT_SAMPLES && Math.abs(difference) >= 0.1
+  const confident = Math.abs(difference) >= 0.1
   return {
     verticalAxis: vertical.axis,
     verticalSign: vertical.sign,
     longitudinalAxis: axes[forward],
-    longitudinalSign: longitudinal[forward] < 0 ? -1 : 1,
+    longitudinalSign: confident && longitudinal[forward] < 0 ? -1 : 1,
     lateralAxis: axes[right],
-    lateralSign: lateral[right] < 0 ? -1 : 1,
-    lateralReliable: confident && withHeading.length >= MIN_CONFIDENT_SAMPLES && Math.abs(lateral[right]) >= 0.35,
-    longitudinalReliable: confident && Math.abs(longitudinal[forward]) >= 0.35
+    lateralSign: confident && lateral[right] < 0 ? -1 : 1,
+    lateralReliable: confident && turns.enough && Math.abs(lateral[right]) >= 0.45,
+    longitudinalReliable: confident && speed.enough && Math.abs(longitudinal[forward]) >= 0.45
   }
 }
 

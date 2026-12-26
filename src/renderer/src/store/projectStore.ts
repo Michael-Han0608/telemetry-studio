@@ -1,8 +1,8 @@
 import { create } from 'zustand'
-import type { CrossingAdjustments, CrossingIgnoreSet, ImportResult, LapExclusionSet, LatLon, SectorTimingSettings } from '@shared/types'
+import type { CrossingAdjustments, CrossingIgnoreSet, ImportResult, LapExclusionSet, TimingLine, SectorTimingSettings } from '@shared/types'
 import { DEFAULT_SECTOR_TIMING } from '@shared/telemetry/trackTiming'
 import { FORMULA1_FONT_ID } from '@shared/render/fonts'
-import { DEFAULT_THRESHOLD_METERS } from '@shared/telemetry/laps'
+import { crossingReferences, DEFAULT_THRESHOLD_METERS, remapCrossingEdits } from '@shared/telemetry/laps'
 
 interface ProjectState {
   imported: ImportResult | null
@@ -14,7 +14,7 @@ interface ProjectState {
   isPlaying: boolean
   /** Shared by every widget that needs lap/sector detection (timer in laps mode, sectorTimer, and
    *  any future widget with the same need) -- set once, used everywhere. */
-  startFinish: LatLon | null
+  startFinish: TimingLine | null
   sectorTiming: SectorTimingSettings
   excludedLaps: LapExclusionSet
   /** Start/finish detection radius, meters -- see shared/telemetry/laps.ts's
@@ -53,7 +53,8 @@ interface ProjectState {
   updateImportedClips: (imported: ImportResult) => void
   setCurrentTimeMs: (ms: number) => void
   setIsPlaying: (playing: boolean) => void
-  setStartFinish: (latLon: LatLon | null) => void
+  setStartFinish: (latLon: TimingLine | null) => void
+  setLineOptions: (options: Pick<TimingLine, 'interpolate' | 'headingDeg'>) => void
   setSectorTiming: (settings: SectorTimingSettings) => void
   setExcludedLaps: (excluded: LapExclusionSet) => void
   setLapExcluded: (key: string, excluded: boolean) => void
@@ -111,16 +112,39 @@ export const useProjectStore = create<ProjectState>((set) => ({
       defaultFontFamily: FORMULA1_FONT_ID
     })),
   updateImportedClips: (imported) =>
-    set((state) => ({
-      imported,
-      trimEndMs:
-        state.imported && state.trimEndMs >= state.imported.telemetry.videoDurationMs
+    set((state) => {
+      const { imported: previous, startFinish, startFinishRadiusM, crossingAdjustmentsMs, ignoredCrossings } = state
+      const hasEdits = Object.keys(crossingAdjustmentsMs).length || Object.keys(ignoredCrossings).length
+      const edits = previous && startFinish && hasEdits ? remapCrossingEdits(
+        crossingReferences(previous.telemetry.samples, startFinish, startFinishRadiusM),
+        crossingReferences(imported.telemetry.samples, startFinish, startFinishRadiusM),
+        crossingAdjustmentsMs, ignoredCrossings
+      ) : {}
+      return {
+        ...edits,
+        imported,
+        trimEndMs: previous && state.trimEndMs >= previous.telemetry.videoDurationMs
           ? imported.telemetry.videoDurationMs
           : state.trimEndMs
-    })),
+      }
+    }),
   setCurrentTimeMs: (currentTimeMs) => set({ currentTimeMs }),
   setIsPlaying: (isPlaying) => set({ isPlaying }),
   setStartFinish: (startFinish) => set({ startFinish, crossingAdjustmentsMs: {}, ignoredCrossings: {}, excludedLaps: {} }),
+  setLineOptions: (options) => set(state => {
+    if (!state.startFinish || !state.imported) return state
+    const startFinish = { ...state.startFinish, ...options }
+    if (startFinish.headingDeg === undefined) delete startFinish.headingDeg
+    const samples = state.imported.telemetry.samples
+    return {
+      startFinish,
+      ...remapCrossingEdits(
+        crossingReferences(samples, state.startFinish, state.startFinishRadiusM),
+        crossingReferences(samples, startFinish, state.startFinishRadiusM),
+        state.crossingAdjustmentsMs, state.ignoredCrossings
+      )
+    }
+  }),
   setSectorTiming: (sectorTiming) => set({ sectorTiming }),
   setExcludedLaps: (excludedLaps) => set({ excludedLaps }),
   setLapExcluded: (key, excluded) => set((state) => {

@@ -48,6 +48,64 @@ describe('manual lap results', () => {
     expect(useProjectStore.getState().crossingAdjustmentsMs).toEqual({ '1': 40 })
     expect(useProjectStore.getState().ignoredCrossings).toEqual({ '4': true })
   })
+  function pass(start: number, reverse: boolean, eastM = 0) {
+    return [-20, -10, 0, 10, 20].map((m, i) => ({
+      cts: start + i * 1000, lat: (reverse ? -m : m) / 111195, lon: eastM / 111195,
+      altitude: 0, speed2D: 10, speed3D: 10
+    }))
+  }
+
+  it('does not move a deleted or adjusted reverse pass onto a forward pass on append', () => {
+    const store = useProjectStore.getState()
+    const first = imported('first.mp4', 30000)
+    first.telemetry.samples = [...pass(0, false, 1), ...pass(20000, true)]
+    store.setImported(first)
+    store.setStartFinish({ lat: 0, lon: 0 })
+    store.nudgeCrossing(0, 40)
+    store.ignoreCrossing(0)
+    const extended = imported('first.mp4', 60000, 2)
+    extended.telemetry.samples = [...first.telemetry.samples, ...pass(40000, false)]
+    store.updateImportedClips(extended)
+    expect(useProjectStore.getState().crossingAdjustmentsMs).toEqual({})
+    expect(useProjectStore.getState().ignoredCrossings).toEqual({})
+    expect(useProjectStore.getState().trimEndMs).toBe(60000)
+  })
+
+  it('keeps edits when toggling interpolation and drops unmatched edits on a direction change', () => {
+    const store = useProjectStore.getState()
+    const original = imported('first.mp4', 60000)
+    original.telemetry.samples = [...pass(0, false), ...pass(20000, true), ...pass(40000, false)]
+    store.setImported(original)
+    store.setStartFinish({ lat: 0, lon: 0 })
+    store.nudgeCrossing(0, 40)
+    store.ignoreCrossing(1)
+    store.setLineOptions({ interpolate: true })
+    expect(useProjectStore.getState().crossingAdjustmentsMs).toEqual({ '0': 40 })
+    expect(useProjectStore.getState().ignoredCrossings).toEqual({ '1': true })
+    store.setLineOptions({ headingDeg: 180 })
+    expect(useProjectStore.getState().crossingAdjustmentsMs).toEqual({})
+    expect(useProjectStore.getState().ignoredCrossings).toEqual({})
+    store.nudgeCrossing(0, -40)
+    store.setLineOptions({ headingDeg: undefined })
+    expect(useProjectStore.getState().startFinish).toEqual({ lat: 0, lon: 0, interpolate: true })
+    expect(useProjectStore.getState().crossingAdjustmentsMs).toEqual({})
+  })
+
+  it('keeps the same raw fix after an earlier pass appears on a refreshed track', () => {
+    const store = useProjectStore.getState()
+    const original = imported('first.mp4', 60000)
+    original.telemetry.samples = [...pass(20000, false), ...pass(40000, false)]
+    store.setImported(original)
+    store.setStartFinish({ lat: 0, lon: 0 })
+    store.nudgeCrossing(0, 40)
+    store.ignoreCrossing(1)
+    const next = imported('first.mp4', 60000)
+    next.telemetry.samples = [...pass(0, false), ...original.telemetry.samples]
+    store.updateImportedClips(next)
+    expect(useProjectStore.getState().crossingAdjustmentsMs).toEqual({ '1': 40 })
+    expect(useProjectStore.getState().ignoredCrossings).toEqual({ '2': true })
+  })
+
   it('keeps decisions when appending clips and resets them for a new project', () => {
     const store = useProjectStore.getState()
     store.setImported(imported('first.mp4', 100_000))

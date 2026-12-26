@@ -117,6 +117,19 @@ describe('GPS and IMU joint calibration', () => {
       longitudinalSign: -1, lateralReliable: true, longitudinalReliable: true })
   })
 
+  it('does not claim confidence by counting the same few seconds of turning many times', () => {
+    const { gps, accel } = slalom()
+    const short = calibrateAxes(accel.slice(0, 45), [], gps.slice(0, 45))
+    expect(short.lateralReliable).toBe(false)
+    expect(short.longitudinalReliable).toBe(false)
+  })
+
+  it('does not use a weak negative correlation to invert or swap axes', () => {
+    const { gps, accel } = slalom()
+    const noise = accel.map((s, i) => ({ ...s, y: 5 * Math.sin(i / 3) - Math.cos(i / 10), z: 0 }))
+    expect(calibrateAxes(noise, [], gps)).toEqual(calibrateAxes(noise, [], []))
+  })
+
   it('adapts to a different mounting orientation, including an inverted vertical axis', () => {
     const { gps, accel } = slalom()
     const rotated = accel.map(({ cts, x, y, z }) => ({ cts, x: z, y: -x, z: -y }))

@@ -13,7 +13,7 @@ import { detectApexEvents, type ApexEvent } from '../../shared/telemetry/apex'
 import { detectAccelRuns, getAccelRunStateAt, type AccelRun } from '../../shared/telemetry/accelRuns'
 import { computeCurrentLapSpeedTrace, computeLapSpeedTraces } from '../../shared/telemetry/speedTrace'
 import { buildManualCalibration, buildManualCalibrationForRoll } from '../../shared/telemetry/imuCalibration'
-import type { CrossingAdjustments, CrossingIgnoreSet, LapExclusionSet, LatLon, SectorTimingSettings, WidgetInstance } from '../../shared/types'
+import type { CrossingAdjustments, CrossingIgnoreSet, LapExclusionSet, SectorTimingSettings, TimingLine, WidgetInstance } from '../../shared/types'
 import { speedSmoothingMsFor } from '../../shared/widgets/helpers'
 import { registerExportFonts } from './registerFonts'
 import { loadHeaderImageFromDataUrl } from './loadHeaderImage'
@@ -26,7 +26,7 @@ export async function createFrameRenderer(
   height: number,
   widgets: WidgetInstance[],
   sampler: TelemetrySampler,
-  startFinish: LatLon | null,
+  startFinish: TimingLine | null,
   /** Start/finish detection radius, meters -- see shared/types.ts's ProjectPayload.startFinishRadiusM. */
   startFinishRadiusM: number,
   /** Manual per-crossing time corrections for startFinish -- see shared/types.ts's CrossingAdjustments. */
@@ -241,13 +241,14 @@ export async function createFrameRenderer(
           let headingReading
           let accelRunState
           if (widget.type === 'gForceDiagram') {
-            if (sampler.gFollowsGps && !sampler.hasPositionAt(sampleCts)) continue
+            if ((sampler.gFollowsGps || sampler.hasImuData) && !sampler.hasGForceAt(sampleCts)) continue
             const cal = widget.style.useManualAxes
               ? buildManualCalibration(widget.style.verticalAxis, widget.style.longitudinalAxis, widget.style.verticalInverted, widget.style.longitudinalInverted, widget.style.lateralInverted)
               : undefined
             gForceReading = sampler.gForceAt(sampleCts, widget.style.smoothingMs, cal)
             gForceHistory = sampler.gForceHistoryAt(sampleCts, widget.style.trailDurationMs, cal)
           } else if (widget.type === 'rollAngle') {
+            if (sampler.hasRollData && !sampler.hasRollAt(sampleCts)) continue
             const cal = widget.style.useManualAxes
               ? buildManualCalibrationForRoll(widget.style.verticalAxis, widget.style.lateralAxis, widget.style.verticalInverted, widget.style.lateralInverted)
               : undefined
@@ -301,7 +302,7 @@ export async function createFrameRenderer(
             gForceReading,
             gForceHistory,
             rollAngleReading,
-            hasImuData: widget.type === 'gForceDiagram' ? sampler.gFollowsGps || sampler.hasImuData : sampler.hasImuData,
+            hasImuData: widget.type === 'gForceDiagram' ? sampler.gFollowsGps || sampler.hasImuData : sampler.hasRollData,
             elevationReading,
             elevationProfile: sampler.elevationProfile,
             distanceReading,

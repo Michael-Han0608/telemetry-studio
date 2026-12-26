@@ -1308,3 +1308,6 @@ body {
 .sources p[role] { color: #ffcb80; }
 .sources__chart { background: #0d0d12; display: block; width: 100%; }
 .sources input[type=range] { display: block; width: 100%; padding: 0; margin: 5px 0; accent-color: var(--accent); }
+
+.sources__polarity label { display: flex; gap: 6px; align-items: center; padding-top: 6px; }
+.sources__polarity label input[type=checkbox] { width: auto; accent-color: var(--accent); }

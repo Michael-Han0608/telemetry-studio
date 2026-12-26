@@ -401,14 +401,12 @@ the browser Performance panel are consequently unavailable during ordinary devel
 - **Roll/lean angle accuracy** without a gravity-vector stream (older cameras) is estimated from
   raw accelerometer tilt, which reads exaggerated during hard cornering since lateral G adds to the
   tilt signal. The widget flags when it's using this fallback.
-- **Start/finish crossing timing** is bounded by the GoPro's own GPS accuracy and sample rate —
-  consumer GPS position noise (a few meters) is often comparable to how far you actually move
-  between samples at typical track speeds, so a detected crossing can land within roughly a sample
-  interval (commonly a few video frames) of the real line. This is close to the physical limit of
-  the hardware, not something sub-sample interpolation can safely improve on (tried and reverted —
-  it amplified GPS noise into a worse result than the plain nearest-sample approach). Click a lap
-  marker on the timeline to manually nudge that specific crossing ±1 frame if it's visibly off —
-  see the per-lap crossing nudge feature above.
+- **Start/finish crossing timing** depends on GPS accuracy and sample rate. New lines estimate
+  the crossing time between nearby fixes when they bracket the line. GPS noise can make this
+  estimate worse. Turn off **Interpolate crossing time** to use the nearest sample, the default
+  for lines saved before 0.2.3. Either way, you can nudge individual crossings on the timeline.
+  If the footage includes both directions, pause at a moving pass near the line and choose
+  **Lock current direction**. Only edits matching an original crossing timestamp carry over.
 - **Importing directly from an SD card (especially over a USB card reader) is noticeably slower
   than importing from a local drive, and is more likely to fall back to generating a preview proxy
   even for an otherwise-supported codec.** GoPro's in-camera MP4s store their index (the `moov` atom)

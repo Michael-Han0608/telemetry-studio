@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { TelemetryData, TelemetrySample } from '../types'
+import { createTelemetrySampler } from './sampleAt'
 import { stitchClipTelemetry } from './stitchClips'
 
 function makeSample(cts: number): TelemetrySample {
@@ -99,6 +100,21 @@ describe('stitchClipTelemetry', () => {
     expect(stitched.accel[2]).toEqual({ cts: 5000, x: 2, y: 3, z: 9.6 })
     expect(stitched.gyro.map((s) => s.cts)).toEqual([0])
     expect(stitched.gravity.map((s) => s.cts)).toEqual([0, 5000])
+  })
+
+  it('never carries camera acceleration through a plain chapter, even with packet overrun', () => {
+    const camera = makeTelemetry([], { accel: [0, 100, 200, 320].map(cts => ({ cts, x: 9.81, y: 2, z: 4 })) })
+    const t = stitchClipTelemetry([
+      { telemetry: camera, durationMs: 300 },
+      { telemetry: makeTelemetry([]), durationMs: 30000 },
+      { telemetry: camera, durationMs: 300 }
+    ])
+    const s = createTelemetrySampler(t)
+    expect(s.hasAccelAt(200)).toBe(true)
+    expect(s.hasAccelAt(320)).toBe(false)
+    expect(s.hasAccelAt(20000)).toBe(false)
+    expect(s.hasAccelAt(30300)).toBe(true)
+    expect(s.gForceHistoryAt(30300, 50000)).toHaveLength(1)
   })
 
   it('preserves every other sample field unchanged, only cts is offset', () => {

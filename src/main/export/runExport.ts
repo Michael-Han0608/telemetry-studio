@@ -2,7 +2,7 @@ import { spawn, type ChildProcessByStdio } from 'child_process'
 import { performance } from 'node:perf_hooks'
 import type { Readable, Writable } from 'node:stream'
 import ffmpegPathRaw from 'ffmpeg-static'
-import type { ClipInfo, CrossingAdjustments, CrossingIgnoreSet, LapExclusionSet, LatLon, SectorTimingSettings, TelemetryData, WidgetInstance } from '../../shared/types'
+import type { ClipInfo, CrossingAdjustments, CrossingIgnoreSet, LapExclusionSet, SectorTimingSettings, TimingLine, TelemetryData, WidgetInstance } from '../../shared/types'
 import type { TelemetrySampler } from '../../shared/telemetry/sampleAt'
 import { createFrameRenderer } from './frameRenderer'
 import { selectVideoEncoder, CPU_ENCODER, type VideoEncoder } from './gpuEncoder'
@@ -51,7 +51,7 @@ export interface RunExportOptions {
   /** Original data for independently constructing a sampler inside each frame worker. */
   telemetry?: TelemetryData
   /** Shared by every widget that needs lap/sector detection. */
-  startFinish: LatLon | null
+  startFinish: TimingLine | null
   /** Start/finish detection radius, meters -- see shared/types.ts's ProjectPayload.startFinishRadiusM. */
   startFinishRadiusM: number
   sectorTiming?: SectorTimingSettings

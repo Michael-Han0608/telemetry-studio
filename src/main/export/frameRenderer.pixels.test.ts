@@ -98,7 +98,7 @@ it('matches a rotated G-force preview canvas even when the dot or trail leaves i
   Object.assign(g, { x: 0.25, y: 0.25, w: 0.25, h: 0.25, rotation: 17 })
   Object.assign(neighbour, { x: 0.8, y: 0.25, w: 0.1, h: 0.25 })
   Object.assign(neighbour.style, { text: '', backgroundOpacity: 0 })
-  const sampler = { ...createTelemetrySampler(telemetry), hasImuData: true,
+  const sampler = { ...createTelemetrySampler(telemetry), hasImuData: true, hasGForceAt: () => true,
     gForceAt: (t: number) => ({ lateralG: t === 1000 ? 0.6 : 8, longitudinalG: 0 }),
     gForceHistoryAt: () => [{ cts: 950, lateralG: 8, longitudinalG: 0 }]
   }
@@ -128,4 +128,17 @@ it('matches a rotated G-force preview canvas even when the dot or trail leaves i
     expect(escaped).toBe(0)
     expect(maxDifference).toBeLessThanOrEqual(1)
   }
+})
+
+describe('IMU dropout in exports', () => {
+  it.each(['gForceDiagram', 'rollAngle'] as const)('hides %s across a gap and redraws on recovery', async type => {
+    const sampler = createTelemetrySampler({ ...telemetry, accel: [0, 100, 200, 18000, 18100].map(cts =>
+      ({ cts, x: 9.81, y: 1, z: -2 })) })
+    const renderer = await createFrameRenderer(width, height, [createWidget(type)], sampler, null, 15, {}, {},
+      20000, 0, 'Arial', undefined, undefined, undefined, true)
+    for (const cts of [100, 10000, 18000, 19000]) {
+      const visible = renderer.renderFrame(cts, cts).some((v, i) => i % 4 === 3 && v !== 0)
+      expect(visible).toBe(cts === 100 || cts === 18000)
+    }
+  })
 })

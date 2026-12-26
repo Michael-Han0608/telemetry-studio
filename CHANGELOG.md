@@ -2,6 +2,19 @@
 
 All notable changes to Telemetry Studio are documented here.
 
+## [0.2.3] - 2026-12-26
+
+### Fixed
+- Match manual adjustments and deleted crossings by their original GPS timestamps when appending clips or changing the timing direction.
+- Hide unavailable IMU readings during gaps in previews and exports. Check axis calibration against separate time windows.
+- Keep valid VBO samples after an isolated timestamp jump, including around midnight.
+- Keep the last usable backup when a newer save refers to missing video or damaged telemetry.
+
+### Changed
+- Detect passes through tight bends and near GPS interruptions. Lock the direction at the line if the video includes both directions.
+- Enable crossing time interpolation for new start/finish lines. Existing lines keep their previous timing mode.
+- In Sources, invert lateral and longitudinal G independently for recorded VBO data.
+
 ## [0.2.2] - 2026-12-25
 
 ### Added

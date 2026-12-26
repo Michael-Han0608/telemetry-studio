@@ -3,6 +3,13 @@ export interface LatLon {
   lon: number
 }
 
+export interface TimingLine extends LatLon {
+  /** Old projects omit this and retain nearest-fix timing. */
+  interpolate?: boolean
+  /** Direction of travel at the marker in degrees clockwise from north. */
+  headingDeg?: number
+}
+
 /** Fixed locations shared by sector results and live delta. S3 ends at startFinish. */
 export interface SectorTimingSettings {
   s1: LatLon | null
@@ -56,6 +63,9 @@ export interface ExternalSources {
   log: VboLog
   useLog: boolean
   gSource: GSource
+  /** Recorder sign convention, independent of camera axes and estimated G. */
+  invertLateralG?: boolean
+  invertLongitudinalG?: boolean
   offsetMs: number
   driftMs: number
 }
@@ -280,7 +290,7 @@ export interface ProjectPayload {
   /** One start/finish line shared by every widget that needs lap/sector detection (timer in laps
    *  mode, sectorTimer, and any future widget with the same need) -- set once, used everywhere,
    *  instead of each widget needing its own copy. */
-  startFinish: LatLon | null
+  startFinish: TimingLine | null
   /** Missing in older projects: use fixed thirds of one reference circuit, not thirds of each lap. */
   sectorTiming?: SectorTimingSettings
   excludedLaps?: LapExclusionSet

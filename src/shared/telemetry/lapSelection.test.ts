@@ -4,7 +4,7 @@ import { fastestLapRange, getLapStateAt, lapTimesFromCrossings } from './laps'
 import { excludedLapNumbers, lapExclusionKey, selectableLaps } from './lapSelection'
 
 const detailed: DetectedCrossing[] = [1_000, 61_000, 111_000, 181_000].map((cts, rawIndex) =>
-  ({ cts, rawCts: cts, rawIndex, ignored: false }))
+  ({ cts, rawCts: cts, crossingCts: cts, rawIndex, ignored: false }))
 const decision = { [lapExclusionKey(61_000, 111_000)]: true }
 
 describe('manual lap eligibility', () => {

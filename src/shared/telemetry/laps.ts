@@ -1,4 +1,4 @@
-import type { TelemetrySample, LatLon, CrossingAdjustments, CrossingIgnoreSet, LapExclusionSet } from '../types'
+import type { TelemetrySample, LatLon, TimingLine, CrossingAdjustments, CrossingIgnoreSet, LapExclusionSet } from '../types'
 import { excludedLapNumbers as resolveExclusions } from './lapSelection'
 import { findBracketIndex } from './interpolate'
 import { canConnectGpsSamples, distanceMeters, isGpsRangeContinuous } from './gpsContinuity'
@@ -73,31 +73,51 @@ function applyCrossingAdjustments(rawCrossings: number[], adjustments: CrossingA
 interface LinePass {
   cts: number
   distance: number
-  // GPS positions bracketing the marker and the local unit travel direction.
-  before: LatLon
-  after: LatLon
+  index: number
+  before: number
+  after: number
   east: number
   north: number
 }
 
 function movingPass(samples: TelemetrySample[], i: number, scale: number, distance: number): LinePass | null {
   const p = samples[i]
-  if (p.speed2D < 1) return null
-  // Look far enough either side to distinguish travel from jitter at a single fix.
-  const a = samples[Math.min(i - 1, findBracketIndex(samples, p.cts - 600))]
-  const b = samples[Math.max(i + 1, findBracketIndex(samples, p.cts + 600))]
-  if (!isGpsRangeContinuous(samples, a.cts, b.cts)) return null
-  const approach = distanceMeters(a, p), departure = distanceMeters(p, b)
-  const travel = distanceMeters(a, b)
-  // Reject a reversal, a stuck position and a position jump during a slow GPS fix.
-  if (Math.min(approach, departure) < 0.5 || travel ** 2 <= approach ** 2 + departure ** 2) return null
-  const expected = (a.speed2D + 2 * p.speed2D + b.speed2D) / 4 * (b.cts - a.cts) / 1000
-  if (travel < Math.max(1, expected * 0.25) || travel > 2 * expected + 2) return null
+  if (p.speed2D < 0.75) return null
+  // Stay inside the current GPS segment. A short chord near the marker can
+  // establish travel through a bend even when the larger chord turns back.
+  for (const window of p.speed2D < 1 ? [1000] : [600, 300, 150]) {
+    let left = i, right = i
+    while (left > 0 && (left === i || p.cts - samples[left - 1].cts <= window)
+      && canConnectGpsSamples(samples[left - 1], samples[left])) left--
+    while (right + 1 < samples.length && (right === i || samples[right + 1].cts - p.cts <= window)
+      && canConnectGpsSamples(samples[right], samples[right + 1])) right++
+    if (left === i || right === i) return null
+    const a = samples[left], b = samples[right]
+    const approach = distanceMeters(a, p), departure = distanceMeters(p, b)
+    const travel = distanceMeters(a, b)
+    if (Math.min(approach, departure) < 0.5) return null
+    if (travel ** 2 <= approach ** 2 + departure ** 2) continue
+    const expected = (a.speed2D + 2 * p.speed2D + b.speed2D) / 4 * (b.cts - a.cts) / 1000
+    if (travel < Math.max(1, expected * 0.25) || travel > 2 * expected + 2) continue
+    if (p.speed2D < 1 && (Math.min(a.speed2D, b.speed2D) < 0.75 || Math.abs(travel - expected) > expected * 0.35)) continue
 
-  const east = (b.lon - a.lon) * scale, north = b.lat - a.lat
-  const length = Math.hypot(east, north)
-  if (!length) return null
-  return { cts: p.cts, distance, before: a, after: b, east: east / length, north: north / length }
+    const east = (b.lon - a.lon) * scale, north = b.lat - a.lat
+    const length = Math.hypot(east, north)
+    if (!length) continue
+    return { cts: p.cts, distance, index: i, before: left, after: right, east: east / length, north: north / length }
+  }
+  return null
+}
+
+/** The user can lock a direction from a moving fix close to the line. No
+ * heading is inferred while parked, outside the radius or across a GPS gap. */
+export function crossingHeadingAt(samples: TelemetrySample[], line: LatLon, radius: number, cts: number): number | null {
+  const position = nearestLatLon(samples, cts)
+  if (!position || distanceMeters(position, line) > radius) return null
+  const i = findBracketIndex(samples, cts)
+  const index = i + 1 < samples.length && samples[i + 1].cts - cts < cts - samples[i].cts ? i + 1 : i
+  const pass = movingPass(samples, index, Math.cos(line.lat * Math.PI / 180), distanceMeters(position, line))
+  return pass ? (Math.atan2(pass.east, pass.north) * 180 / Math.PI + 360) % 360 : null
 }
 
 // Use the closest pass in the prevailing direction. When there is no majority
@@ -114,9 +134,32 @@ function timingLineNormal(passes: LinePass[]): LinePass {
   return candidates.reduce((best, p) => p.distance < best.distance ? p : best)
 }
 
-/** Keep the original nearest GPS fix as the time and identity of a crossing.
- * Old project nudges, ignored crossings and exclusions all depend on that time. */
-function detectRawLapCrossings(samples: TelemetrySample[], startFinish: LatLon, thresholdMeters: number, minLapMs: number): number[] {
+interface CrossingTime {
+  rawCts: number
+  crossingCts: number
+}
+
+/** Resolve a forward zero of the signed distance to the timing line. Limit
+ * interpolation to adjacent reliable fixes near this visit. Keep the original
+ * sample identity for edits even if the line normal changes on append. */
+function crossingTime(samples: TelemetrySample[], pass: LinePass, side: (p: LatLon) => number): number {
+  if (side(samples[pass.index]) === 0) return pass.cts
+  let best: number | undefined
+  for (let i = pass.index - 1; i <= pass.index; i++) {
+    const a = samples[i], b = samples[i + 1]
+    const x = side(a), y = side(b)
+    if (x > 0 || y < 0 || y <= x || b.cts - a.cts > 500) continue
+    // Reject a noisy jump or a glancing contact without credible forward motion.
+    const projected = (y - x) * 111195
+    const expected = (a.speed2D + b.speed2D) * (b.cts - a.cts) / 2000
+    if (projected < expected * 0.25 || projected > expected * 2 + 0.5) continue
+    const t = a.cts - x / (y - x) * (b.cts - a.cts)
+    if (best === undefined || Math.abs(t - pass.cts) < Math.abs(best - pass.cts)) best = t
+  }
+  return best ?? pass.cts
+}
+
+function detectPasses(samples: TelemetrySample[], startFinish: TimingLine, thresholdMeters: number, minLapMs: number): CrossingTime[] {
   const distances = samples.map(s => distanceMeters(s, startFinish))
   const scale = Math.cos(startFinish.lat * Math.PI / 180)
   const passes: LinePass[] = []
@@ -136,24 +179,51 @@ function detectRawLapCrossings(samples: TelemetrySample[], startFinish: LatLon, 
   if (visit) passes.push(visit)
   if (!passes.length) return []
 
-  const normal = timingLineNormal(passes)
+  const heading = startFinish.headingDeg
+  const normal = heading === undefined ? timingLineNormal(passes)
+    : { east: Math.sin(heading * Math.PI / 180), north: Math.cos(heading * Math.PI / 180) }
   const side = (p: LatLon) => (p.lon - startFinish.lon) * scale * normal.east + (p.lat - startFinish.lat) * normal.north
-  const crossings: number[] = []
+  const crossings: CrossingTime[] = []
   let last = -Infinity
   for (const pass of passes) {
-    if (pass.cts - last < minLapMs) continue
     // Allow curvature and GPS scatter, but reject transverse and wrong-way traffic.
     if (pass.east * normal.east + pass.north * normal.north < 0.5) continue
-    if (side(pass.before) >= 0 || side(pass.after) <= 0) continue
-    crossings.push(pass.cts)
-    last = pass.cts
+    if (side(samples[pass.before]) >= 0 || side(samples[pass.after]) <= 0) continue
+    const crossingCts = startFinish.interpolate ? crossingTime(samples, pass, side) : pass.cts
+    if (crossingCts - last < minLapMs) continue
+    crossings.push({ rawCts: pass.cts, crossingCts })
+    last = crossingCts
   }
   return crossings
 }
 
+export function crossingReferences(samples: TelemetrySample[], marker: TimingLine, radius: number): number[] {
+  return detectPasses(samples, marker, radius, DEFAULT_MIN_LAP_MS).map(p => p.rawCts)
+}
+
+/** Raw indices are local to a detection run. Match only unchanged GPS fixes
+ * when opening a project or re-evaluating a timeline after adding chapters. */
+export function remapCrossingEdits(
+  previous: number[], current: number[], adjustments: CrossingAdjustments, ignored: CrossingIgnoreSet
+): { crossingAdjustmentsMs: CrossingAdjustments; ignoredCrossings: CrossingIgnoreSet } {
+  if (previous.length === current.length && previous.every((time, i) => time === current[i])) {
+    return { crossingAdjustmentsMs: adjustments, ignoredCrossings: ignored }
+  }
+  const indices = new Map(current.map((time, i) => [time, i]))
+  function remap<T>(edits: Record<string, T>): Record<string, T> {
+    const result: Record<string, T> = {}
+    for (const [key, value] of Object.entries(edits)) {
+      const index = indices.get(previous[Number(key)])
+      if (index !== undefined) result[String(index)] = value
+    }
+    return result
+  }
+  return { crossingAdjustmentsMs: remap(adjustments), ignoredCrossings: remap(ignored) }
+}
+
 /** Reproduce pre-continuity raw indices only for projects without saved reference
  * times. Even a spurious stationary fix used to consume an index in those files. */
-export function legacyLapCrossingsForMigration(samples: TelemetrySample[], startFinish: LatLon, thresholdMeters: number): number[] {
+export function legacyLapCrossingsForMigration(samples: TelemetrySample[], startFinish: TimingLine, thresholdMeters: number): number[] {
   const distances = samples.map(s => distanceMeters(s, startFinish))
   const crossings: number[] = []
   let last = -Infinity
@@ -167,9 +237,7 @@ export function legacyLapCrossingsForMigration(samples: TelemetrySample[], start
   return crossings
 }
 
-export interface DetectedCrossing {
-  /** Original source timestamp, unchanged by manual frame nudges. */
-  rawCts: number
+export interface DetectedCrossing extends CrossingTime {
   /** Nudge-adjusted video time, ms (see CrossingAdjustments). */
   cts: number
   /** Stable identity for this crossing: its index in the RAW, unadjusted detection order. This is
@@ -188,15 +256,15 @@ export interface DetectedCrossing {
  *  plain filtered list and should keep using detectLapCrossings. */
 export function detectLapCrossingsDetailed(
   samples: TelemetrySample[],
-  startFinish: LatLon,
+  startFinish: TimingLine,
   thresholdMeters = DEFAULT_THRESHOLD_METERS,
   minLapMs = DEFAULT_MIN_LAP_MS,
   adjustments: CrossingAdjustments = {},
   ignoredCrossings: CrossingIgnoreSet = {}
 ): DetectedCrossing[] {
-  const raw = detectRawLapCrossings(samples, startFinish, thresholdMeters, minLapMs)
-  const adjusted = applyCrossingAdjustments(raw, adjustments)
-  return adjusted.map((cts, rawIndex) => ({ cts, rawCts: raw[rawIndex], rawIndex, ignored: Boolean(ignoredCrossings[String(rawIndex)]) }))
+  const passes = detectPasses(samples, startFinish, thresholdMeters, minLapMs)
+  const adjusted = applyCrossingAdjustments(passes.map(p => p.crossingCts), adjustments)
+  return adjusted.map((cts, rawIndex) => ({ ...passes[rawIndex], cts, rawIndex, ignored: Boolean(ignoredCrossings[String(rawIndex)]) }))
 }
 
 /**
@@ -206,7 +274,7 @@ export function detectLapCrossingsDetailed(
  */
 export function detectLapCrossings(
   samples: TelemetrySample[],
-  startFinish: LatLon,
+  startFinish: TimingLine,
   thresholdMeters = DEFAULT_THRESHOLD_METERS,
   minLapMs = DEFAULT_MIN_LAP_MS,
   adjustments: CrossingAdjustments = {},
@@ -302,7 +370,7 @@ export function fastestLapRange(crossings: number[], samples?: TelemetrySample[]
 
 /** One detection snapshot for results consumers in the editor, export and Workers. */
 export function detectLapTiming(
-  samples: TelemetrySample[], startFinish: LatLon, thresholdMeters = DEFAULT_THRESHOLD_METERS,
+  samples: TelemetrySample[], startFinish: TimingLine, thresholdMeters = DEFAULT_THRESHOLD_METERS,
   adjustments: CrossingAdjustments = {}, ignored: CrossingIgnoreSet = {}, exclusions: LapExclusionSet = {}
 ): { crossings: number[]; excludedLapNumbers: ReadonlySet<number> } {
   const detailed = detectLapCrossingsDetailed(samples, startFinish, thresholdMeters, undefined, adjustments, ignored)

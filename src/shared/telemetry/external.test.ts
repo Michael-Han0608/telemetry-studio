@@ -79,6 +79,22 @@ describe('external telemetry alignment', () => {
     expect(estimated.gForceAt(5080).longitudinalG).toBe(0)
   })
 
+  it('inverts each recorded axis in the reading and trail without changing input samples or GPS estimates', () => {
+    const points = [0, 40, 80].map(cts => ({ ...point(cts), lateralG: 0.5, longitudinalG: -0.7 }))
+    const t = camera()
+    const sources = attachLog(t, log(points))
+    const both = { ...sources, invertLateralG: true, invertLongitudinalG: true }
+    const s = createTelemetrySampler(selectSource(t, both))
+    expect(s.gForceAt(40).lateralG).toBeCloseTo(-0.5)
+    expect(s.gForceAt(40).longitudinalG).toBeCloseTo(0.7)
+    expect(s.gForceHistoryAt(80, 80)[0]).toMatchObject({ lateralG: -0.5, longitudinalG: 0.7 })
+    expect(points[0]).toMatchObject({ lateralG: 0.5, longitudinalG: -0.7 })
+    const one = createTelemetrySampler(selectSource(t, { ...sources, invertLongitudinalG: true }))
+    expect(one.gForceHistoryAt(40, 40)[1]).toMatchObject({ lateralG: 0.5, longitudinalG: 0.7 })
+    const gps = createTelemetrySampler(selectSource(t, { ...both, gSource: 'gps' }))
+    expect(gps.gForceAt(40)).toEqual({ lateralG: 0, longitudinalG: 0 })
+  })
+
   it('estimates signed G through the 360° heading wrap without IMU samples', () => {
     const points = Array.from({ length: 21 }, (_, i) =>
       ({ ...point(i * 100, 9 + i * 0.1), headingDeg: (350 + i) % 360 }))

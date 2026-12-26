@@ -1,4 +1,5 @@
-import { readFile, rename, unlink, writeFile } from 'fs/promises'
+import { access, stat, readFile, rename, unlink, writeFile } from 'fs/promises'
+import { constants } from 'fs'
 import { createHash, randomUUID } from 'crypto'
 import { basename, dirname, join, resolve } from 'path'
 import { parseProjectFile, telemetryDataSchema, type ProjectFile } from '../../shared/project/schema'
@@ -17,12 +18,22 @@ export function digest(data: string): string {
   return createHash('sha256').update(data).digest('hex')
 }
 
-export async function readTelemetry(path: string, project: ProjectFile): Promise<string> {
+/** Opening and backup rotation must agree on whether the project is usable.
+ * A disconnected video drive can invalidate a save even when the digest matches. */
+export async function readProjectInputs(path: string, project: ProjectFile) {
+  for (const { video } of project.clips) {
+    try {
+      if (!(await stat(video.path)).isFile()) throw new Error('Not a file')
+      await access(video.path, constants.R_OK)
+    } catch {
+      throw new Error('Source video not found: ' + video.path)
+    }
+  }
   const raw = await readFile(join(dirname(path), project.telemetryCacheFile), 'utf8')
   if (project.telemetryDigest && project.telemetryDigest !== digest(raw)) {
     throw new Error('Telemetry cache does not match the saved project.')
   }
-  return raw
+  return telemetryDataSchema.parse(JSON.parse(raw))
 }
 
 export const backupPath = (path: string): string => path + '.previous'
@@ -65,8 +76,7 @@ export async function saveSnapshot(path: string, project: ProjectFile, data: str
   let validOld = false
   if (old) {
     try {
-      const priorData = await readTelemetry(path, old.project)
-      if (!old.project.telemetryDigest) telemetryDataSchema.parse(JSON.parse(priorData))
+      await readProjectInputs(path, old.project)
       validOld = true
     } catch {
       // A damaged current generation must not evict the last known good one.

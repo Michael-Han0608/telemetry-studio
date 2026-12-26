@@ -108,6 +108,39 @@ describe('createTelemetrySampler IMU methods (gForceAt/gForceHistoryAt/rollAngle
     expect(createTelemetrySampler(makeTelemetry(gpsSamples)).hasImuData).toBe(false)
   })
 
+  it('suppresses old readings outside IMU coverage and bounds smoothing and trails by segment', () => {
+    const readings = [0, 100, 200, 50000, 50100].map(cts => makeImu(cts, 9.8, cts < 1000 ? 4 : -4, 6))
+    const s = createTelemetrySampler(makeTelemetry([], {
+      accel: readings, gyro: readings.slice(0, 2), gravity: readings.slice(3), videoDurationMs: 60000
+    }))
+    for (const t of [-1, 30000, 59000, NaN]) {
+      expect(s.hasAccelAt(t)).toBe(false)
+      expect(s.hasGForceAt(t)).toBe(false)
+      expect(s.hasRollAt(t)).toBe(false)
+      expect(s.gForceAt(t)).toEqual({ lateralG: 0, longitudinalG: 0 })
+      expect(s.gForceHistoryAt(t, 60000)).toEqual([])
+      expect(s.rollAngleAt(t).degrees).toBe(0)
+    }
+    expect(s.hasGyroAt(100)).toBe(true)
+    expect(s.hasGyroAt(150)).toBe(false)
+    expect(s.hasGravityAt(150)).toBe(false)
+    expect(s.hasGravityAt(50000)).toBe(true)
+    expect(s.rollAngleAt(150).source).toBe('accelFallback')
+    expect(s.rollAngleAt(50000).source).toBe('gravity')
+    expect(s.gForceAt(200, 100000).longitudinalG).toBeCloseTo(4 / 9.80665)
+    expect(s.gForceAt(50000, 100000).longitudinalG).toBeCloseTo(-4 / 9.80665)
+    expect(s.gForceHistoryAt(50000, 60000).map(p => p.cts)).toEqual([50000])
+  })
+
+  it('uses valid gravity alone for roll and ignores the all-zero placeholder', () => {
+    const gravity = [makeImu(0, 0, 0, 0), makeImu(100, 1, 0, 0), makeImu(200, 1, 0, 0)]
+    const s = createTelemetrySampler(makeTelemetry([], { gravity }))
+    expect(s.hasRollAt(0)).toBe(false)
+    expect(s.hasRollAt(150)).toBe(true)
+    expect(s.hasGForceAt(150)).toBe(false)
+    expect(s.rollAngleAt(150).source).toBe('gravity')
+  })
+
   it('gForceAt reports G-forces relative to 9.80665 m/s^2, using the calibrated longitudinal/lateral axes', () => {
     const sampler = createTelemetrySampler(makeTelemetry(gpsSamples, { accel }))
     const reading = sampler.gForceAt(200, 60)

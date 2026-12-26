@@ -13,7 +13,8 @@ function stitchImuSamples(clips: ClipTelemetryInput[], select: (t: TelemetryData
   let offsetMs = 0
   for (const clip of clips) {
     for (const sample of select(clip.telemetry)) {
-      stitched.push({ ...sample, cts: sample.cts + offsetMs })
+      // Do not let a chapter's final packet supply motion for the next clip.
+      if (sample.cts >= 0 && sample.cts < clip.durationMs) stitched.push({ ...sample, cts: sample.cts + offsetMs })
     }
     offsetMs += clip.durationMs
   }
