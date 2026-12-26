@@ -2,6 +2,7 @@ import type { ImuSample, MotionMethod, MotionMode, MotionSegment, MotionSolution
 import { canConnectGpsSamples } from '../../shared/telemetry/gpsContinuity'
 import { findBracketIndex } from '../../shared/telemetry/interpolate'
 import { GRAVITY_MPS2 as G } from '../../shared/telemetry/imuCalibration'
+import { validatedSegments } from '../../shared/telemetry/motionQuality'
 import { unpackImu, type QuaternionSample } from './archiveImu'
 import { offlineOrientation } from './vqf'
 
@@ -249,18 +250,20 @@ function solve(frames: Frame[], up: Vec, method: MotionMethod, hz: number, restS
     if (!fit) continue
     for (const run of runsHere) {
       const points: MotionSegment['points'] = []
+      const gps: MotionSegment['points'] = []
       for (const p of run) {
         if (p.cts<start || p.cts>stop) continue
         const projected=sample(local,p.cts+fit.lag,(a,b,f)=>project(lerp(a.x,b.x,f),lerp(a.y,b.y,f),fit.angle+(dynamic?p.heading:0)))
         if (!projected) continue
         const [lon,lat]=projected
+        gps.push({cts:p.cts,lateralG:p.lat/G,longitudinalG:p.lon/G})
         const w=method==='fused' ? 0.25 : 0
         points.push({cts:p.cts,lateralG:lerp(lat,p.lat,w)/G,longitudinalG:lerp(lon,p.lon,w)/G})
       }
       if (points.length<2) continue
-      output.push({method, startMs:points[0].cts,endMs:points.at(-1)!.cts,hz,restSeconds,lagMs:fit.lagMs,
+      output.push(...validatedSegments({method, startMs:points[0].cts,endMs:points.at(-1)!.cts,hz,restSeconds,lagMs:fit.lagMs,
         lateralCorrelation:fit.lateral,longitudinalCorrelation:fit.longitudinal,up,
-        forward:add(scale(seed,Math.cos(fit.angle)),scale(right,Math.sin(fit.angle))),points})
+        forward:add(scale(seed,Math.cos(fit.angle)),scale(right,Math.sin(fit.angle))),points},gps))
     }
   }
   return output

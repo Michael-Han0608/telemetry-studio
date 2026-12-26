@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { TelemetryData, TelemetrySample, VboLog } from '../types'
 import { attachLog, cameraTrack, clockOffset, matchSpeeds, quality, selectSource, speedAt } from './external'
 import { createTelemetrySampler } from './sampleAt'
+import { parseVbo } from './vbo'
 
 function point(cts: number, speed2D = 10): TelemetrySample {
   return { cts, speed2D, speed3D: speed2D, lat: 40 + cts / 11119500, lon: 116, altitude: 10 }
@@ -53,6 +54,23 @@ describe('external telemetry alignment', () => {
     const repeated = trace.map((p, i) => point(p.cts, 10 + Math.sin(i * Math.PI / 25)))
     expect(matchSpeeds(attachLog(camera(repeated), log(repeated)))).toBeNull()
     expect(matchSpeeds(attachLog(camera(), log(trace)))).toBeNull()
+  })
+
+  it.each([75000, 75160, 75200, 75240])('refuses a near tie a full %i ms lap away even off the coarse grid', period => {
+    const n = period / 40
+    const track = Array.from({ length: 3 * n }, (_, i) => {
+      const phase = (i % n) * 2 * Math.PI / n
+      const speed = [5, 11, 16, 22, 27, 31].reduce((s, k, id) => s + 1.05 * Math.sin(k * phase + 3.44 * id), 12)
+      return point(40 * i, speed + (i < n ? 0.12 * Math.sin(phase * 7) : 0))
+    })
+    const video = camera(track.slice(n).map(p => ({ ...p, cts: p.cts - period })))
+    const rows = track.map(p => {
+      const utc = new Date(43200000 + p.cts).toISOString().slice(11, 23).replaceAll(':', '')
+      return [utc, p.lat, p.lon, (p.speed2D * 3.6).toFixed(4)].join(' ')
+    })
+    const parsed = parseVbo(['[column names]', 'time lat_deg lon_deg velocity', '[data]', ...rows].join('\n'), 'laps.vbo')
+    expect(parsed.samples).toHaveLength(track.length)
+    expect(matchSpeeds(attachLog(video, parsed))).toBeNull()
   })
 
   it('keeps GPS-based G, smoothing, trails and interpolation inside valid coverage', () => {

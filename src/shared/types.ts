@@ -102,8 +102,12 @@ export interface MotionSegment {
   hz: number
   restSeconds: number
   lagMs: number | null
+  // Independent held-out blocks in the parent fit window.
   lateralCorrelation: number
   longitudinalCorrelation: number
+  // Whole retained segment. Missing on pre-0.2.5 fits, null for low variance.
+  outputLateralCorrelation?: number | null
+  outputLongitudinalCorrelation?: number | null
   // Unit vectors in the fitted coordinate system, before heading correction.
   up: number[]
   forward: number[]

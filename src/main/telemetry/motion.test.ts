@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { telemetryDataSchema } from '../../shared/project/schema'
 import { attachLog, selectSource } from '../../shared/telemetry/external'
 import { GRAVITY_MPS2 as G, buildManualCalibration } from '../../shared/telemetry/imuCalibration'
+import { calibratedCoverage, validatedSegments } from '../../shared/telemetry/motionQuality'
 import { createTelemetrySampler } from '../../shared/telemetry/sampleAt'
 import { stitchClipTelemetry } from '../../shared/telemetry/stitchClips'
 import type { TelemetryData, TelemetrySample } from '../../shared/types'
@@ -113,7 +114,14 @@ describe('archived motion', () => {
     expect(read.gForceAt(uncovered)).toEqual(fallback.gForceAt(uncovered))
     const trail=read.gForceHistoryAt(uncovered,5000)
     expect(trail.length).toBeGreaterThan(0)
-    expect(trail.every(p=>p.cts>segment.endMs)).toBe(true)
+    expect(trail.some(p=>p.cts<segment.endMs)).toBe(true)
+    expect(trail.some(p=>p.cts>segment.endMs)).toBe(true)
+    for (const { cts, ...g } of trail) expect(g).toEqual(read.gForceAt(cts))
+    for (const smoothing of [0, 800, 0]) {
+      const history = read.gForceHistoryAt(uncovered, 1500, undefined, smoothing)
+      expect(history.some(p => p.cts < segment.endMs)).toBe(true)
+      for (const { cts, ...g } of history) expect(g).toEqual(read.gForceAt(cts, smoothing))
+    }
     const legacy=createTelemetrySampler(t), manual=buildManualCalibration(2,1,false,false,false)
     expect(legacy.gForceAt(active,200,manual)).not.toEqual(legacy.gForceAt(active))
     expect(read.gForceAt(active,200,manual)).toEqual(read.gForceAt(active,200))
@@ -125,6 +133,47 @@ describe('archived motion', () => {
     expect(selectSource(fitted,{...log,gSource:'recorded'}).motion).toBe(motion)
     expect(selectSource(fitted,{...log,offsetMs:100}).motion).toBeUndefined()
     expect(selectSource(fitted,{...log,driftMs:100}).motion).toBeUndefined()
+  })
+
+  it('rejects a locally reversed axis even with a high held-out score and reports output separately', () => {
+    const t = fixture({dynamic:true}), [s] = estimateMotion(t, 'vqf').segments
+    const points = s.points.map(p => p.cts >= 16000 && p.cts < 24000 ? { ...p, longitudinalG: -p.longitudinalG } : p)
+    const kept = validatedSegments({ ...s, points }, s.points)
+    expect(kept).toHaveLength(2)
+    expect(calibratedCoverage(kept, 18000, 22000)).toBe(0)
+    expect(calibratedCoverage(kept, 8000, 12000)).toBe(1)
+    expect(calibratedCoverage(kept, kept[0].endMs-500, kept[0].endMs+500)).toBe(0.5)
+    expect(kept[0].longitudinalCorrelation).toBe(s.longitudinalCorrelation)
+    expect(kept[0].outputLateralCorrelation).toBeCloseTo(1)
+    const flat = points.map(p => ({ ...p, longitudinalG: 0 }))
+    expect(validatedSegments({ ...s, points: flat }, flat)[0].outputLongitudinalCorrelation).toBeNull()
+    expect(validatedSegments({ ...s, points: flat.map(p => ({ ...p, lateralG: p.lateralG+0.6 })) }, flat)).toEqual([])
+  })
+
+  it('fades consistent auto boundaries, vetoes reversals in older fits and isolates GPS outages', () => {
+    const t = fixture({dynamic:true}), [s] = estimateMotion(t, 'auto').segments
+    const gps = createTelemetrySampler({...t, motion:{mode:'gps',segments:[]}})
+    const points = s.points.map(({cts}) => {
+      const g = gps.gForceAt(cts)
+      return { cts, ...g, longitudinalG: cts >= 16000 && cts < 24000 ? -g.longitudinalG : g.longitudinalG + 0.06 }
+    })
+    const legacy = { ...s, outputLateralCorrelation: undefined, outputLongitudinalCorrelation: undefined, points }
+    const input = telemetryDataSchema.parse({...t, motion:{mode:'auto',segments:[legacy]}})
+    const read = createTelemetrySampler(input)
+    expect(read.gForceSourceAt(20000)).toBe('gps')
+    expect(read.gForceAt(20000)).toEqual(gps.gForceAt(20000))
+    const start = read.calibratedSegments[0].startMs
+    expect(read.gForceSourceAt(start)).toBe('gps')
+    expect(read.gForceSourceAt(start+200)).toBe('blend')
+    for (let ms = start-40; ms <= start+480; ms+=40) {
+      const residual = (time: number) => read.gForceAt(time).longitudinalG - gps.gForceAt(time).longitudinalG
+      expect(Math.abs(residual(ms+40)-residual(ms))).toBeLessThan(0.05)
+    }
+    const gap = createTelemetrySampler({...input, samples: t.samples.filter(p => p.cts < 12000 || p.cts >= 15000)})
+    expect(gap.hasGForceAt(13000)).toBe(false)
+    expect(gap.gForceSourceAt(13000)).toBe('unavailable')
+    expect(gap.gForceHistoryAt(13000, 5000)).toEqual([])
+    expect(gap.gForceHistoryAt(15000, 5000).map(p=>p.cts)).toEqual([15000])
   })
 
   it('rotates the measured gravity back to vertical on a stationary incline', () => {

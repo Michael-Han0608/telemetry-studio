@@ -99,13 +99,26 @@ export function matchSpeeds(sources: ExternalSources): { offsetMs: number; score
   }
   const candidates = Array.from(offsets, ms => ({ offsetMs: ms, score: score(ms) }))
     .sort((a, b) => b.score - a.score)
-  let best = candidates[0]
-  const center = best.offsetMs
-  for (let step = -25; step <= 25; step++) {
-    const ms = center + step * 20
-    const r = score(ms)
-    if (r > best.score) best = { offsetMs: ms, score: r }
+  // A near-perfect lap can be a poor coarse candidate when its true peak is
+  // between grid points. Refine distinct neighborhoods on the same fine grid
+  // before comparing them. Cap extra work for long or very repetitive sessions.
+  const peaks: typeof candidates = []
+  for (const candidate of candidates) {
+    if (candidate.score < 0 || peaks.length === 12) break
+    if (peaks.some(p => Math.abs(p.offsetMs - candidate.offsetMs) <= 1000)) continue
+    peaks.push(candidate)
   }
-  if (best.score < 0.75 || candidates.some(c => Math.abs(c.offsetMs - best.offsetMs) > 3500 && c.score > best.score - 0.035)) return null
+  const refined = peaks.map(peak => {
+    let best = peak
+    for (let step = -25; step <= 25; step++) {
+      const ms = peak.offsetMs + step * 20
+      const r = score(ms)
+      if (r > best.score) best = { offsetMs: ms, score: r }
+    }
+    return best
+  }).sort((a, b) => b.score - a.score)
+  const best = refined[0]
+  if (!best || best.score < 0.75 || [...refined, ...candidates].some(c =>
+    Math.abs(c.offsetMs - best.offsetMs) > 3500 && c.score >= best.score - 0.035)) return null
   return best
 }

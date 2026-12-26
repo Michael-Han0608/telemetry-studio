@@ -1309,5 +1309,12 @@ body {
 .sources__chart { background: #0d0d12; display: block; width: 100%; }
 .sources input[type=range] { display: block; width: 100%; padding: 0; margin: 5px 0; accent-color: var(--accent); }
 
+.sources details { margin: 8px 0; font-size: 13px; }
+.sources summary { cursor: pointer; }
+.sources__fits table { width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; border-collapse: collapse; }
+.sources__fits :is(th, td) { padding: 4px; text-align: left; border-bottom: 1px solid #33333c; }
+.sources__fits[open] { max-height: 240px; overflow: auto; }
+.sources__laps .sources__metrics { justify-content: flex-start; margin: 6px 0; }
+.sources__current { background: #232327; padding: 7px 10px; border-radius: 6px; }
 .sources__polarity label { display: flex; gap: 6px; align-items: center; padding-top: 6px; }
 .sources__polarity label input[type=checkbox] { width: auto; accent-color: var(--accent); }

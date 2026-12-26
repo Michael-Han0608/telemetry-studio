@@ -14,35 +14,45 @@ function utc(text: string): number {
 const fields = (line: string): string[] => line.trim().split(/[\t ]+/)
 const norm = (field: string): string => field.toLowerCase().replace(/[^a-z0-9]/g, '')
 
-// Use only validated fixes to advance the clock. A single damaged clock field
-// can still have plausible coordinates, so check its successor before accepting
-// any advance. Even a sub-second jump can hide many high-rate fixes.
-// A real outage resumes at two successive later times.
+// Retain the longest strictly increasing chain in file order. Each tail is
+// the earliest possible end of a chain of that length. A burst of bad UTCs
+// can be displaced without sorting fixes or imposing a maximum outage length.
 function timeTrack(points: TelemetrySample[], start: number): number {
-  const nextStamp = (clock: number, last: number): number => {
-    if (last < 0) return clock
-    const day = last - last % DAY_MS
-    const midnight = last - day > 18 * 3600000 && clock < 6 * 3600000
-    return day + clock + (midnight ? DAY_MS : 0)
-  }
-  let last = -1, first = -1, kept = 0
+  if (!points.length) return start
+  const tails: number[] = []
+  const previous = new Int32Array(points.length)
+  const origin = points[0].cts
   for (let i = 0; i < points.length; i++) {
     const point = points[i]
-    const stamp = nextStamp(point.cts, last)
-    if (stamp <= last) continue
-    if (i + 1 < points.length) {
-      const next = nextStamp(points[i + 1].cts, last < 0 ? stamp : last)
-      if (next > last && next < stamp) continue
+    const last = points[tails[tails.length - 1]]?.cts ?? start
+    // A sub-day recording may start early and still cross midnight. After
+    // rollover only earlier clock values can belong to the following day.
+    // A delayed evening packet cannot force later morning fixes into day two.
+    if (point.cts < origin && (last >= DAY_MS ||
+        (last > 18 * 3600000 && point.cts < 6 * 3600000))) point.cts += DAY_MS
+    let lo = 0, hi = tails.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (points[tails[mid]].cts < point.cts) lo = mid + 1
+      else hi = mid
     }
-    if (kept === 0) {
-      // Keep the initial pre-lock wait, including a midnight rollover. An
-      // isolated backwards or implausibly early origin cannot shift all fixes.
-      const wait = (stamp - start + DAY_MS) % DAY_MS
-      first = wait < DAY_MS / 2 ? stamp - wait : stamp
-    }
-    if (stamp - first > DAY_MS) continue
-    last = stamp
-    point.cts = stamp - first
+    if (lo < tails.length && points[tails[lo]].cts === point.cts) continue
+    previous[i] = lo ? tails[lo - 1] : -1
+    tails[lo] = i
+  }
+  let index = tails[tails.length - 1]
+  for (let j = tails.length - 1; j >= 0; j--) {
+    tails[j] = index
+    index = previous[index]
+  }
+  const stamp = points[tails[0]].cts
+  const wait = (stamp - start + DAY_MS) % DAY_MS
+  const first = wait < DAY_MS / 2 ? stamp - wait : stamp
+  let kept = 0
+  for (const i of tails) {
+    const point = points[i]
+    if (point.cts - first > DAY_MS) break
+    point.cts -= first
     points[kept++] = point
   }
   points.length = kept

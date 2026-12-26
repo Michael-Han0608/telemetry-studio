@@ -533,6 +533,8 @@ const motionSegmentSchema = z.object({
   startMs: z.number().nonnegative(), endMs: z.number().positive(), hz: z.number().positive(),
   restSeconds: z.number().nonnegative(), lagMs: z.number().nullable(),
   lateralCorrelation: z.number().min(-1).max(1), longitudinalCorrelation: z.number().min(-1).max(1),
+  outputLateralCorrelation: z.number().min(-1).max(1).nullable().optional(),
+  outputLongitudinalCorrelation: z.number().min(-1).max(1).nullable().optional(),
   up: z.array(z.number()).length(3), forward: z.array(z.number()).length(3),
   points: z.array(z.object({ cts: z.number().nonnegative(), lateralG: z.number(), longitudinalG: z.number() })).min(2)
 }).refine(s => s.startMs === s.points[0].cts && s.endMs === s.points.at(-1)!.cts &&

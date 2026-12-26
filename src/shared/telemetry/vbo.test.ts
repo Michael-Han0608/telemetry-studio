@@ -56,6 +56,15 @@ describe('VBOX recordings', () => {
     expect(log.samples.map(p => p.cts)).toEqual(times)
   })
 
+  it.each([2, 5, 10])('rolls back a burst of %i plausible but wrong UTC fixes', length => {
+    const times = Array.from({ length: 25 }, (_, i) => i * 40)
+    const fixes = times.map(ms => (120000 + ms / 1000).toFixed(2) + ' 12 2400 -6960 36')
+    fixes.splice(4, 0, ...times.slice(0, length).map(ms => (130000 + ms / 1000).toFixed(2) + ' 12 2400 -6960 36'))
+    const log = read('time sats lat long velocity', fixes)
+    expect(log.samples.map(p => p.cts)).toEqual(times)
+    expect(log.rows).toBe(times.length + length)
+  })
+
   it('keeps a pre-lock wait across midnight and ignores a false rollover and delayed packet', () => {
     const log = read('time sats lat long velocity', [
       '235959.88 0 0 0 0', '000000.00 10 2400 -6960 36', '000000.04 10 2400 -6960 36',
@@ -63,6 +72,18 @@ describe('VBOX recordings', () => {
     ])
     expect(log.startUtcMs).toBe(86399880)
     expect(log.samples.map(p => p.cts)).toEqual([120, 160, 200])
+  })
+
+  it('keeps a real midnight crossing after an early start and a long GPS outage', () => {
+    const fixes = ['053000', '053001', '235958', '235959', '000000', '000001']
+    const log = read('time lat long velocity', fixes.map(t => t + ' 2400 -6960 36'))
+    expect(log.samples.map(p => p.cts)).toEqual([0, 1000, 66598000, 66599000, 66600000, 66601000])
+  })
+
+  it('keeps fixes around midnight after a burst of premature rollovers', () => {
+    const fixes = ['235959.84', '235959.88', '000100', '000101', '235959.92', '235959.96', '000000', '000000.04']
+    const log = read('time lat long velocity', fixes.map(t => t + ' 2400 -6960 36'))
+    expect(log.samples.map(p => p.cts)).toEqual([0, 40, 80, 120, 160, 200])
   })
 
   it('retains a genuine gap and does not count a broken row as midnight', () => {

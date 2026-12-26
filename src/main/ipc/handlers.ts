@@ -1,5 +1,6 @@
 import { ipcMain, dialog, BrowserWindow, app, type OpenDialogOptions } from 'electron'
 import { basename } from 'path'
+import { isDeepStrictEqual } from 'node:util'
 import { Worker } from 'node:worker_threads'
 import motionWorkerPath from '../telemetry/motionWorker?modulePath'
 import { motionModeSchema, telemetryDataSchema } from '../../shared/project/schema'
@@ -46,6 +47,18 @@ function loadProjectFromFile(path: string): Promise<ProjectPayload> {
   })
 }
 
+async function analyzeMotion(input: unknown, modeInput: unknown): Promise<MotionSolution> {
+  const mode = motionModeSchema.parse(modeInput)
+  if (mode === 'gps') return { mode, segments: [] }
+  const telemetry = telemetryDataSchema.parse(input)
+  const worker = new Worker(motionWorkerPath, { workerData: { telemetry, mode }, execArgv: [] })
+  return new Promise((resolve, reject) => {
+    worker.once('message', resolve)
+    worker.once('error', reject)
+    worker.once('exit', code => reject(new Error('Motion analysis worker exited (' + code + ')')))
+  })
+}
+
 export function registerIpcHandlers(): void {
   ipcMain.on('ui:language', (_event, lang) => {
     chinese = lang === 'zh-CN'
@@ -88,17 +101,7 @@ export function registerIpcHandlers(): void {
     return parseVbo(await readFile(path, 'utf8'), basename(path))
   })
 
-  ipcMain.handle('telemetry:motion', async (_event, input: unknown, modeInput: unknown): Promise<MotionSolution> => {
-    const mode = motionModeSchema.parse(modeInput)
-    if (mode === 'gps') return { mode, segments: [] }
-    const telemetry = telemetryDataSchema.parse(input)
-    const worker = new Worker(motionWorkerPath, { workerData: { telemetry, mode }, execArgv: [] })
-    return await new Promise((resolve, reject) => {
-      worker.once('message', resolve)
-      worker.once('error', reject)
-      worker.once('exit', code => reject(new Error('Motion analysis worker exited (' + code + ')')))
-    })
-  })
+  ipcMain.handle('telemetry:motion', (_event, input: unknown, modeInput: unknown) => analyzeMotion(input, modeInput))
 
   ipcMain.handle('telemetry:read-imu', async (_event, clips: ClipInfo[], existing: ImuArchive[]): Promise<ImuArchive[]> => {
     const archive = [...existing]
@@ -163,9 +166,22 @@ export function registerIpcHandlers(): void {
     }
     const combined = buildImportResult([...existingProbed, ...newProbed], external)
     if (sources) combined.telemetry = selectSource(combined.telemetry, { ...sources, camera: cameraTrack(combined.telemetry) })
-    // Adding chapters changes the timeline. Never reuse previously fitted motion.
-    if (existing.telemetry.motion?.mode === 'gps') combined.telemetry.motion = { mode: 'gps', segments: [] }
-    else if (existing.telemetry.motion) combined.telemetry.motion = { mode: existing.telemetry.motion.mode, segments: [] }
+    // Fits are chapter-local. Keep the old prefix only if the active GPS
+    // (including VBO timing) and archived chapters are unchanged. Await the
+    // worker before returning so a failure cannot replace the current project.
+    const prior = existing.telemetry.motion
+    if (prior) {
+      const t = combined.telemetry, cutoff = existing.telemetry.videoDurationMs
+      const before = (p: { cts: number }) => p.cts < cutoff
+      const unchanged = prior.segments.length > 0 && prior.segments.at(-1)!.endMs < cutoff &&
+        combined.clips[existing.clips.length]?.startOffsetMs === cutoff &&
+        isDeepStrictEqual(t.samples.filter(before), existing.telemetry.samples.filter(before)) &&
+        isDeepStrictEqual(t.imuArchive?.filter(a => a.startMs < cutoff), existing.telemetry.imuArchive)
+      const input = unchanged ? { ...t, imuArchive: t.imuArchive?.filter(a => a.startMs >= cutoff),
+        samples: t.samples.filter(p => p.cts >= cutoff) } : t
+      const fitted = await analyzeMotion(input, prior.mode)
+      t.motion = unchanged ? { mode: prior.mode, segments: [...prior.segments, ...fitted.segments] } : fitted
+    }
     return combined
   })
 

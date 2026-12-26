@@ -2,6 +2,16 @@
 
 All notable changes to Telemetry Studio are documented here.
 
+## [0.2.5]
+
+### Fixed
+- Check local IMU agreement with GPS and ease automatic G-force transitions in preview, trails and exports. Previously saved automatic fits are screened when opened.
+- Keep valid motion results when appending unchanged chapters and analyze new chapters before applying the import. Recalculate the full timeline if the earlier GPS or IMU data changed.
+- Refine competing speed matches and request manual alignment when similar laps cannot be distinguished. Reject bursts of incorrect VBO timestamps without losing the longer valid sequence.
+
+### Added
+- Sources shows calibrated time per valid lap and the G-force source at the cursor. Calibration details distinguish held-out GPS correlations from correlations across each retained output segment.
+
 ## [0.2.4]
 
 ### Added

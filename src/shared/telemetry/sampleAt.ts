@@ -1,4 +1,5 @@
-import type { ImuSample, TelemetryData, TelemetrySample } from '../types'
+import { motionWeight, validatedSegments } from './motionQuality'
+import type { ImuSample, MotionMethod, MotionSegment, TelemetryData, TelemetrySample } from '../types'
 import { findBracketIndex, gaussianSmoothedValueAt, positionAt, projectTrack, smoothTrackPoints, type ProjectedPoint } from './interpolate'
 import { applyCalibration, calibrateAxes, GRAVITY_MPS2, type AutoAxisCalibration, type AxisCalibration } from './imuCalibration'
 import { imuStream } from './imuContinuity'
@@ -46,7 +47,11 @@ export interface ElevationProfilePoint {
   cts: number
 }
 
+export type GForceSource = MotionMethod | 'gps' | 'recorded' | 'camera' | 'blend' | 'unavailable'
+
 export interface TelemetrySampler {
+  calibratedSegments: MotionSegment[]
+  gForceSourceAt: (cts: number, smoothingMs?: number) => GForceSource
   gpsCoverageFraction: number
   gpsBreakCount: number
   /** Raw telemetry samples, e.g. for lap-crossing detection against a start/finish lat/lon. */
@@ -93,7 +98,7 @@ export interface TelemetrySampler {
   gForceAt: (cts: number, smoothingMs?: number, calibrationOverride?: AxisCalibration) => GForceReading
   /** Raw (unsmoothed -- a real friction-circle trail is a scatter, not a smooth line) calibrated
    *  G-force points in the last `windowMs` up to `cts`, for a fading trail. */
-  gForceHistoryAt: (cts: number, windowMs: number, calibrationOverride?: AxisCalibration) => GForceHistoryPoint[]
+  gForceHistoryAt: (cts: number, windowMs: number, calibrationOverride?: AxisCalibration, smoothingMs?: number) => GForceHistoryPoint[]
   /** Roll/lean angle in degrees at `cts`, from the gravity-vector stream when present, otherwise a
    *  raw-accelerometer-tilt fallback (see RollAngleReading.source). Only the vertical/lateral axes of
    *  `calibrationOverride` matter here (longitudinal is irrelevant to roll). */
@@ -309,12 +314,7 @@ export function createTelemetrySampler(telemetry: TelemetryData): TelemetrySampl
   const defaultAxisCalibration = calibrateAxes(acceleration, gravity.samples, samples)
 
   const motion = telemetry.motion
-  const motionIndex = motion?.segments.map(s => ({ cts: s.startMs, ...s })) ?? []
-  const motionAt = (cts: number) => {
-    if (!Number.isFinite(cts)) return undefined
-    const s = motionIndex[findBracketIndex(motionIndex, cts)]
-    return s && cts >= s.startMs && cts <= s.endMs ? s : undefined
-  }
+  const automatic = motion?.mode === 'auto'
   const explicitMotion = !!motion && motion.mode !== 'gps' && motion.mode !== 'auto'
   const gSource = motion?.mode === 'gps' || motion?.mode === 'auto' ? 'gps' :
     explicitMotion ? 'camera' : (telemetry.sources?.gSource ?? 'camera')
@@ -339,23 +339,88 @@ export function createTelemetrySampler(telemetry: TelemetryData): TelemetrySampl
     }
   })
 
-  function gForceAt(cts: number, smoothingMs = DEFAULT_GFORCE_SMOOTHING_MS, calibrationOverride?: AxisCalibration): GForceReading {
+  function gpsReading(cts: number, smoothing: number): GForceReading {
+    return {
+      longitudinalG: smoothGpsValueAt(gpsG!, cts, smoothing, p => p.longitudinalG),
+      lateralG: smoothGpsValueAt(gpsG!, cts, smoothing, p => p.lateralG)
+    }
+  }
+
+  // Old auto projects stored the entire fit window. Check these against the
+  // active GPS reference in memory without changing the saved explicit modes.
+  const calibratedSegments = (motion?.segments ?? []).flatMap(s => {
+    if (!automatic || s.outputLongitudinalCorrelation !== undefined) return [s]
+    if (!s.points.every(p => hasPositionAt(p.cts))) return []
+    return validatedSegments(s, s.points.map(p => gpsReading(p.cts, DEFAULT_GFORCE_SMOOTHING_MS)))
+  })
+  const motionIndex = calibratedSegments.map(s => ({ cts: s.startMs, ...s }))
+  const motionAt = (cts: number) => {
+    if (!Number.isFinite(cts)) return undefined
+    const s = motionIndex[findBracketIndex(motionIndex, cts)]
+    return s && cts >= s.startMs && cts <= s.endMs ? s : undefined
+  }
+
+  function motionReading(segment: MotionSegment, cts: number, smoothingMs: number): GForceReading {
+    const window = Math.max(100, smoothingMs)
+    return {
+      lateralG: gaussianSmoothedValueAt(segment.points, cts, window, p => p.lateralG),
+      longitudinalG: gaussianSmoothedValueAt(segment.points, cts, window, p => p.longitudinalG)
+    }
+  }
+
+  // A short disagreement can occur between two 10 Hz samples. Evaluate the
+  // smoothed signals every 20 ms, then limit mix changes in both directions
+  // to a 500 ms transition. Cache per segment and smoothing setting, so
+  // arbitrary seeking and out-of-order export frames give identical results.
+  const mixCache = new WeakMap<MotionSegment, Map<number, Float64Array>>()
+  function mixAt(segment: MotionSegment, cts: number, smoothing: number): number {
+    const step = 20, ramp = step / 500
+    const cache = mixCache.get(segment) ?? new Map<number, Float64Array>()
+    let weights = cache.get(smoothing)
+    if (!weights) {
+      weights = new Float64Array(Math.ceil((segment.endMs - segment.startMs) / step) + 1)
+      for (let i = 1; i < weights.length-1; i++) {
+        const ms = segment.startMs + i * step
+        if (!hasPositionAt(ms)) continue
+        const cap = motionWeight(motionReading(segment, ms, smoothing), gpsReading(ms, smoothing))
+        weights[i] = Math.min(cap, weights[i-1] + ramp, (segment.endMs - ms) / 500)
+      }
+      for (let i = weights.length-2; i > 0; i--) weights[i] = Math.min(weights[i], weights[i+1] + ramp)
+      if (cache.size >= 4) cache.clear()
+      cache.set(smoothing, weights)
+      mixCache.set(segment, cache)
+    }
+    const index = (cts - segment.startMs) / step, i = Math.floor(index)
+    return i >= weights.length - 1 ? 0 : weights[i] + (index-i) * (weights[i+1] - weights[i])
+  }
+
+  function automaticReading(cts: number, smoothingMs: number): { source: GForceSource; reading: GForceReading } {
+    if (!hasPositionAt(cts)) return { source: 'unavailable', reading: { lateralG: 0, longitudinalG: 0 } }
+    const gps = gpsReading(cts, smoothingMs)
     const segment = motionAt(cts)
-    if (segment) {
-      const window = Math.max(100, smoothingMs)
-      return {
-        lateralG: gaussianSmoothedValueAt(segment.points, cts, window, p => p.lateralG),
-        longitudinalG: gaussianSmoothedValueAt(segment.points, cts, window, p => p.longitudinalG)
-      }
-    }
+    if (!segment) return { source: 'gps', reading: gps }
+    const imu = motionReading(segment, cts, smoothingMs)
+    const w = Math.min(motionWeight(imu, gps), mixAt(segment, cts, smoothingMs))
+    if (w <= 0) return { source: 'gps', reading: gps }
+    if (w >= 1) return { source: segment.method, reading: imu }
+    return { source: 'blend', reading: {
+      lateralG: gps.lateralG + w * (imu.lateralG - gps.lateralG),
+      longitudinalG: gps.longitudinalG + w * (imu.longitudinalG - gps.longitudinalG)
+    } }
+  }
+
+  function gForceSourceAt(cts: number, smoothingMs = DEFAULT_GFORCE_SMOOTHING_MS): GForceSource {
+    if (automatic) return automaticReading(cts, smoothingMs).source
+    if (explicitMotion) return motionAt(cts)?.method ?? 'unavailable'
+    return (gpsG ? hasPositionAt(cts) : acceleration.hasAt(cts)) ? gSource : 'unavailable'
+  }
+
+  function gForceAt(cts: number, smoothingMs = DEFAULT_GFORCE_SMOOTHING_MS, calibrationOverride?: AxisCalibration): GForceReading {
+    if (automatic) return automaticReading(cts, smoothingMs).reading
+    const segment = motionAt(cts)
+    if (segment) return motionReading(segment, cts, smoothingMs)
     if (explicitMotion) return { lateralG: 0, longitudinalG: 0 }
-    if (gpsG) {
-      if (!hasPositionAt(cts)) return { lateralG: 0, longitudinalG: 0 }
-      return {
-        longitudinalG: smoothGpsValueAt(gpsG, cts, smoothingMs, p => p.longitudinalG),
-        lateralG: smoothGpsValueAt(gpsG, cts, smoothingMs, p => p.lateralG)
-      }
-    }
+    if (gpsG) return hasPositionAt(cts) ? gpsReading(cts, smoothingMs) : { lateralG: 0, longitudinalG: 0 }
     const range = acceleration.rangeAt(cts)
     if (!range) return { lateralG: 0, longitudinalG: 0 }
     const cal = calibrationOverride ?? defaultAxisCalibration
@@ -365,7 +430,30 @@ export function createTelemetrySampler(telemetry: TelemetryData): TelemetrySampl
     return { longitudinalG: longitudinalMps2 / GRAVITY_MPS2, lateralG: lateralMps2 / GRAVITY_MPS2 }
   }
 
-  function gForceHistoryAt(cts: number, windowMs: number, calibrationOverride?: AxisCalibration): GForceHistoryPoint[] {
+  // Automatic history uses one time base across all source transitions.
+  // GPS discontinuities still bound the visible trail and smoothing windows.
+  const autoTrail = new Map<number, GForceHistoryPoint>()
+  let trailSmoothing = DEFAULT_GFORCE_SMOOTHING_MS
+  function gForceHistoryAt(cts: number, windowMs: number, calibrationOverride?: AxisCalibration, smoothingMs = DEFAULT_GFORCE_SMOOTHING_MS): GForceHistoryPoint[] {
+    if (gpsG) {
+      if (!hasPositionAt(cts)) return []
+      const end = findBracketIndex(gpsG, cts)
+      const start = Math.max(smoothingRanges[end].start, findBracketIndex(gpsG, cts-windowMs))
+      const trail = gpsG.slice(start, end+1).filter(p => p.cts >= cts-windowMs)
+      if (!automatic) return trail
+      if (smoothingMs !== trailSmoothing) {
+        autoTrail.clear()
+        trailSmoothing = smoothingMs
+      }
+      return trail.map(p => {
+        let value = autoTrail.get(p.cts)
+        if (!value) {
+          value = { cts: p.cts, ...gForceAt(p.cts, smoothingMs) }
+          autoTrail.set(p.cts, value)
+        }
+        return value
+      })
+    }
     const segment = motionAt(cts)
     if (segment) {
       const start = findBracketIndex(segment.points, cts-windowMs)
@@ -373,15 +461,6 @@ export function createTelemetrySampler(telemetry: TelemetryData): TelemetrySampl
       return segment.points.slice(start, end+1).filter(p => p.cts >= cts-windowMs)
     }
     if (explicitMotion) return []
-    if (gpsG) {
-      if (!hasPositionAt(cts)) return []
-      const end = findBracketIndex(gpsG, cts)
-      const previous = motionIndex[findBracketIndex(motionIndex, cts)]
-      const afterMotion = previous && cts > previous.endMs ? previous.endMs : -Infinity
-      const startCts = Math.max(cts-windowMs, afterMotion)
-      const start = Math.max(smoothingRanges[end].start, findBracketIndex(gpsG, startCts))
-      return gpsG.slice(start, end + 1).filter(p => p.cts >= startCts && p.cts > afterMotion)
-    }
     const range = acceleration.rangeAt(cts)
     if (!range) return []
     const cal = calibrationOverride ?? defaultAxisCalibration
@@ -428,7 +507,9 @@ export function createTelemetrySampler(telemetry: TelemetryData): TelemetrySampl
     hasAccelAt: acceleration.hasAt,
     hasGyroAt: rotation.hasAt,
     hasGravityAt: gravity.hasAt,
-    hasGForceAt: cts => !!motionAt(cts) || (!explicitMotion && (gpsG ? hasPositionAt(cts) : acceleration.hasAt(cts))),
+    calibratedSegments,
+    gForceSourceAt,
+    hasGForceAt: cts => explicitMotion ? !!motionAt(cts) : gpsG ? hasPositionAt(cts) : acceleration.hasAt(cts),
     hasRollAt: cts => gravity.hasAt(cts) || acceleration.hasAt(cts),
     hasRollData: gravity.samples.length > 0 || accel.length > 0,
     gFollowsGps: gpsG !== null,

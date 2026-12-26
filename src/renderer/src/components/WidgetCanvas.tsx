@@ -180,7 +180,7 @@ function WidgetCanvas({
         ? buildManualCalibration(widget.style.verticalAxis, widget.style.longitudinalAxis, widget.style.verticalInverted, widget.style.longitudinalInverted, widget.style.lateralInverted)
         : undefined
       gForceReading = sampler.gForceAt(currentTimeMs, widget.style.smoothingMs, cal)
-      gForceHistory = sampler.gForceHistoryAt(currentTimeMs, widget.style.trailDurationMs, cal)
+      gForceHistory = sampler.gForceHistoryAt(currentTimeMs, widget.style.trailDurationMs, cal, widget.style.smoothingMs)
     } else if (widget.type === 'rollAngle') {
       if (sampler.hasRollData && !sampler.hasRollAt(currentTimeMs)) return
       const cal = widget.style.useManualAxes

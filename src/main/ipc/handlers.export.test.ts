@@ -1,12 +1,26 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { IpcMainInvokeEvent } from 'electron'
-import type { ProjectPayload } from '../../shared/types'
+import { EventEmitter } from 'node:events'
+import { buildImportResult } from '../video/clipImport'
+import { orderAndValidateGoProClipPaths } from '../video/goproClipOrder'
+import type { MotionSegment, ProjectPayload } from '../../shared/types'
 import type { OverlayExportRequest } from '../../shared/export/overlayExport'
 import { createGpsTrackWidget, createSectorTimerWidget } from '../../shared/widgets/defaults'
 import { ExportCancelledError } from '../export/exportCancellation'
 import type { RunExportOptions } from '../export/runExport'
 
-const mocks = vi.hoisted(() => ({ handle: vi.fn(), save: vi.fn(), run: vi.fn(), send: vi.fn() }))
+const mocks = vi.hoisted(() => ({ handle: vi.fn(), save: vi.fn(), run: vi.fn(), send: vi.fn(), analyze: vi.fn() }))
+vi.mock('node:worker_threads', () => ({
+  Worker: class extends EventEmitter {
+    constructor(_path: string, options: {workerData: unknown}) {
+      super()
+      queueMicrotask(() => {
+        try { this.emit('message', mocks.analyze(options.workerData)) }
+        catch (error) { this.emit('error', error) }
+      })
+    }
+  }
+}))
 vi.mock('electron', () => ({
   ipcMain: { handle: mocks.handle, on: vi.fn() }, dialog: { showSaveDialog: mocks.save },
   BrowserWindow: { getFocusedWindow: () => null }, app: {}
@@ -56,6 +70,49 @@ beforeEach(() => {
   mocks.save.mockResolvedValue({ canceled: false, filePath: 'overlay.mov' })
   mocks.run.mockResolvedValue(undefined)
   registerIpcHandlers()
+})
+
+describe('motion on chapter append', () => {
+  function prepare(mode: 'auto' | 'vqf') {
+    const existing = payload().imported
+    const segment = (startMs: number): MotionSegment => ({ method: 'vqf', startMs, endMs: startMs + 100,
+      lateralCorrelation: 0.8, longitudinalCorrelation: 0.9, restSeconds: 0, lagMs: 0, hz: 100,
+      up: [0,0,1], forward: [1,0,0], points: [startMs, startMs + 100].map(cts => ({ cts, lateralG: 1, longitudinalG: 0 })) })
+    const archive = { startMs: 0, durationMs: 1000, accel: '', gyro: '', cori: '' }
+    existing.telemetry.imuArchive = [archive]
+    existing.telemetry.motion = { mode, segments: [segment(100)] }
+    const combined = payload().imported
+    combined.clips.push({ ...combined.clips[0], startOffsetMs: 1000 })
+    combined.telemetry.videoDurationMs = 2000
+    combined.telemetry.imuArchive = [archive, { ...archive, startMs: 1000 }]
+    vi.mocked(orderAndValidateGoProClipPaths).mockImplementation(paths => paths)
+    vi.mocked(buildImportResult).mockReturnValue(combined)
+    mocks.analyze.mockReturnValue({ mode, segments: [segment(1100)] })
+    return { existing, combined, append: () => handler('video:add-clips')(event, existing, ['next.mp4']) }
+  }
+  it.each(['auto', 'vqf'] as const)('retains old %s readings and waits for new chapters', async mode => {
+    const { append, existing, combined } = prepare(mode)
+    await append()
+    expect(mocks.analyze).toHaveBeenCalledWith(expect.objectContaining({ mode,
+      telemetry: expect.objectContaining({ imuArchive: [combined.telemetry.imuArchive![1]] }) }))
+    const fits = combined.telemetry.motion!.segments
+    expect(fits.map(s => s.startMs)).toEqual([100, 1100])
+    expect(fits[0]).toEqual(existing.telemetry.motion!.segments[0])
+  })
+  it('refits the whole timeline when the earlier GPS changes', async () => {
+    const { append, combined } = prepare('vqf')
+    combined.telemetry.samples.push({ cts: 100, speed2D: 7, speed3D: 7, altitude: 0, lat: 40, lon: 116 })
+    await append()
+    expect(mocks.analyze.mock.calls[0][0].telemetry.imuArchive).toHaveLength(2)
+    expect(combined.telemetry.motion!.segments.map(s => s.startMs)).toEqual([1100])
+  })
+  it('aborts the edit on worker failure and leaves the project intact', async () => {
+    const { append, existing } = prepare('auto')
+    const original = structuredClone(existing)
+    mocks.analyze.mockImplementation(() => { throw Error('analysis failure') })
+    await expect(append()).rejects.toThrow('analysis failure')
+    expect(existing).toEqual(original)
+  })
 })
 
 describe('export request IPC boundary', () => {

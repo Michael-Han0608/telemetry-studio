@@ -2,6 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { MOTION_MODES, type ExternalSources, type GSource, type ImportResult, type MotionMode, type MotionSolution, type TelemetryData, type TelemetrySample } from '@shared/types'
 import { attachLog, cameraTrack, clockOffset, matchSpeeds, quality, scaleFor, selectSource, speedAt } from '@shared/telemetry/external'
 import { t, translatedError } from '../i18n'
+import { detectLapTiming, lapTimesFromCrossings } from '@shared/telemetry/laps'
+import { calibratedCoverage } from '@shared/telemetry/motionQuality'
+import { createTelemetrySampler, type GForceSource } from '@shared/telemetry/sampleAt'
+import { useWidgetStore } from '../store/widgetStore'
 import { useProjectStore } from '../store/projectStore'
 
 const MODE_LABEL = {
@@ -9,6 +13,11 @@ const MODE_LABEL = {
   gps: 'GPS estimate', static: 'Static 3D calibration', vqf: 'VQF dynamic compensation',
   cori: 'GoPro CORI (HERO8 experimental)', fused: 'VQF + GPS blend'
 } as const
+
+const SOURCE_LABEL: Record<GForceSource, string> = {
+  ...MODE_LABEL, camera: 'Camera IMU', recorded: 'VBO G channels', blend: 'IMU / GPS transition', unavailable: 'No G-force reading'
+}
+const correlation = (value?: number | null) => value == null ? '—' : value.toFixed(2)
 
 function Trace({ points, duration, now, color, peak }: {
   points: TelemetrySample[]; duration: number; now: number; color: string; peak: number
@@ -64,8 +73,15 @@ export default function Sources({ imported, close, apply }: {
   }, [draft, original, camera, archive])
   const solution = analysis?.telemetry === chosen && analysis.solution.mode === mode ? analysis.solution
     : chosen?.motion?.mode === mode && chosen.imuArchive === original.imuArchive ? chosen.motion : undefined
-  const segments = solution?.segments ?? []
-  const coverage = segments.reduce((ms, s) => ms + s.endMs-s.startMs, 0) / Math.max(duration, 1)
+  const sampler = useMemo(() => {
+    if (!chosen || (!solution && mode !== 'legacy' && mode !== 'gps')) return null
+    const motion: MotionSolution | undefined = mode === 'gps' ? { mode, segments: [] } : solution
+    return createTelemetrySampler({ ...chosen, motion })
+  }, [chosen, solution, mode])
+  const smoothing = useWidgetStore(s => s.widgets.find(w => w.type === 'gForceDiagram')?.style.smoothingMs)
+  const source = sampler?.gForceSourceAt(cursor, smoothing)
+  const segments = sampler?.calibratedSegments ?? []
+  const coverage = calibratedCoverage(segments, 0, duration)
   const rates = Array.from(new Set(segments.map(s => Math.round(s.hz)))).sort((a,b) => a-b)
   const channels = (key: 'accel' | 'gyro' | 'cori', stride: number) => (archive ?? []).reduce((n, a) => {
     const data = a[key]
@@ -89,8 +105,7 @@ export default function Sources({ imported, close, apply }: {
     setBusy(true)
     setNotice('')
     try {
-      // Appending chapters retains the mode with no fit. Apply refits that
-      // state, and Analyze explicitly reruns a fit loaded from a project.
+      // Analyze always reruns the fit, even for a previously saved solution.
       const cached = commit && (solution?.segments.length || analysis?.solution === solution) ? solution : undefined
       const motion = cached ?? await window.api.analyzeMotion({ ...chosen, motion: undefined }, mode)
       if (commit) apply({ ...imported, telemetry: { ...chosen, motion } }, changed)
@@ -131,6 +146,21 @@ export default function Sources({ imported, close, apply }: {
   const changed = original.sources?.useLog || showVbo
     ? !original.sources || !draft || original.sources.useLog !== draft.useLog || draft.log !== original.sources.log ||
       draft.offsetMs !== original.sources.offsetMs || draft.driftMs !== original.sources.driftMs : false
+  const line = useProjectStore(s => s.startFinish)
+  const radius = useProjectStore(s => s.startFinishRadiusM)
+  const adjustments = useProjectStore(s => s.crossingAdjustmentsMs)
+  const ignored = useProjectStore(s => s.ignoredCrossings)
+  const excluded = useProjectStore(s => s.excludedLaps)
+  const laps = useMemo(() => {
+    if (!line || !sampler || !solution || mode === 'gps') return []
+    const { crossings, excludedLapNumbers } = detectLapTiming(sampler.samples, line, radius,
+      changed ? {} : adjustments, changed ? {} : ignored, changed ? {} : excluded)
+    return lapTimesFromCrossings(crossings, sampler.samples, excludedLapNumbers).flatMap((time, i) => time === null ? [] : [{
+      number: i+1, start: crossings[i], end: crossings[i+1],
+      coverage: calibratedCoverage(sampler.calibratedSegments, crossings[i], crossings[i+1])
+    }])
+  }, [line, sampler, solution, mode, radius, changed, adjustments, ignored, excluded])
+  const currentLap = laps.find(lap => cursor >= lap.start && cursor < lap.end)
   const logTime = draft ? (cursor - draft.offsetMs) / scaleFor(draft.log, draft.driftMs) : 0
   return <dialog className="sources" ref={ref} aria-busy={busy} onCancel={e => { e.preventDefault(); if (!busy) close() }} onKeyDown={e => e.stopPropagation()}>
     <header><h2>{t('Sources')}</h2><button aria-label={t('Close')} disabled={busy} onClick={close}>×</button></header>
@@ -204,22 +234,34 @@ export default function Sources({ imported, close, apply }: {
       {!!archive?.length && <small>{t('High-rate samples')} · {channels('accel',20).toLocaleString()} ACCL · {channels('gyro',20).toLocaleString()} GYRO · {channels('cori',24).toLocaleString()} CORI</small>}
       {chosen && !points.length && mode !== 'legacy' && <p>{t('No GPS coverage. Choose a GPS source to calculate G-force in this mode.')}</p>}
       {mode !== 'legacy' && mode !== 'gps' && <p>{t('Motion results depend on GPS and are estimates with helmet-mounted cameras.')}</p>}
-      {mode === 'auto' && <small>{t('Uses GPS estimates outside calibrated segments.')}</small>}
+      {mode === 'auto' && <small>{t('Automatic mode blends consistent readings and uses GPS when they conflict or calibration is unavailable.')}</small>}
       {mode !== 'auto' && mode !== 'legacy' && mode !== 'gps' && <small>{t('G-force is hidden outside calibrated segments.')}</small>}
       {mode !== 'legacy' && mode !== 'gps' && solution && <p role="status">{segments.length
         ? <>{t('Calibrated coverage')} {(coverage*100).toFixed(1)}% · {segments.length} {t('Segments')} · {rates.join(' / ')} Hz</>
         : t('No segment passed calibration. Check IMU availability, GPS and driving movement.')}</p>}
-      {!!segments.length && <details><summary>{t('Calibration details')}</summary>
-        <table><thead><tr>{['Video time', 'G-force mode', 'Input rate', 'Lateral agreement', 'Longitudinal agreement', 'IMU offset'].map(label => <th key={label}>{t(label)}</th>)}</tr></thead>
+      {!!laps.length && <details className="sources__laps"><summary>{t('Calibrated coverage per lap')}</summary>
+        <div className="sources__metrics">{laps.map(lap => <span key={lap.number}>{t('Lap')} {lap.number}
+          <b>{(lap.coverage*100).toFixed(1)}%</b></span>)}</div>
+        <small>{t('Coverage counts accepted time. Automatic mode may still use GPS within a segment.')}</small>
+      </details>}
+      {!!segments.length && <details className="sources__fits"><summary>{t('Calibration details')}</summary>
+        <small>{t('GPS correlation, lateral / longitudinal. A dash means too little variation or no saved score.')}</small>
+        <table><thead><tr>{['Video time', 'G-force mode', 'Input rate', 'Held-out blocks', 'Output segment', 'IMU offset'].map(label => <th key={label}>{t(label)}</th>)}</tr></thead>
           <tbody>{segments.map(s => <tr key={s.startMs}>
             <td>{(s.startMs/1000).toFixed(1)}–{(s.endMs/1000).toFixed(1)} s</td><td>{t(MODE_LABEL[s.method])}</td><td>{Math.round(s.hz)} Hz</td>
-            <td>{s.lateralCorrelation.toFixed(2)}</td><td>{s.longitudinalCorrelation.toFixed(2)}</td><td>{s.lagMs === null ? '—' : s.lagMs + ' ms'}</td>
+            <td>{correlation(s.lateralCorrelation)} / {correlation(s.longitudinalCorrelation)}</td>
+            <td>{correlation(s.outputLateralCorrelation)} / {correlation(s.outputLongitudinalCorrelation)}</td>
+            <td>{s.lagMs === null ? '—' : s.lagMs + ' ms'}</td>
           </tr>)}</tbody>
         </table>
       </details>}
       {notice && <p role="status">{notice}</p>}
       {!chosen && draft && <p role="alert">{t(scaleFor(draft.log, draft.driftMs) <= 0
         ? 'Invalid clock adjustment.' : 'No overlap. Adjust the VBO offset.')}</p>}
+      {source && <div className="sources__metrics sources__current">
+        <span>{t('G-force at cursor')} <b>{t(SOURCE_LABEL[source])}</b></span>
+        {currentLap && <span>{t('Lap')} {currentLap.number} · {((cursor-currentLap.start)/1000).toFixed(3)} s</span>}
+      </div>}
       {!!points.length && <>
         <div className="sources__row">
           <span style={{color:'#63ccef'}}>{t('Camera')} · {readout(camera.samples)}</span>
