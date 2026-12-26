@@ -93,6 +93,8 @@ export function sliceClipTelemetry(clip: ClipInfo, stitchedTelemetry: TelemetryD
   const end = clip.startOffsetMs + clip.video.durationMs
   const samples = stitchedTelemetry.samples.filter((s) => s.cts >= start && s.cts < end).map((s) => ({ ...s, cts: s.cts - start }))
   return {
+    ...(stitchedTelemetry.imuArchive ? { imuArchive: stitchedTelemetry.imuArchive
+      .filter(a => a.startMs >= start && a.startMs < end).map(a => ({ ...a, startMs: a.startMs - start })) } : {}),
     deviceName: stitchedTelemetry.deviceName,
     gpsStream: stitchedTelemetry.gpsStream,
     samples,

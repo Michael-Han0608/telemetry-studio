@@ -2,6 +2,16 @@
 
 All notable changes to Telemetry Studio are documented here.
 
+## [0.2.4]
+
+### Added
+- Archive high-rate GoPro accelerometer, gyroscope and CORI per chapter. Older projects can read these streams from the original videos on demand.
+- Choose static 3D calibration, offline VQF 6D gravity compensation, GPS, VQF with a GPS blend, or an experimental HERO8 CORI mode in Sources. Inspect usable coverage, sample rates, GPS agreement and estimated IMU offsets.
+- Automatic mode uses calibrated readings where supported and falls back to GPS. Explicit calibrated modes hide readings outside accepted segments. Preview and transparent HUD export share the same sampled readings.
+
+### Compatibility
+- Existing projects keep their G-force source and manual axis settings until a new mode is selected. Speed, position, lap timing and roll widgets keep their previous inputs.
+
 ## [0.2.3] - 2026-12-26
 
 ### Fixed

@@ -12,6 +12,7 @@ vi.mock('electron', () => ({
   BrowserWindow: { getFocusedWindow: () => null }, app: {}
 }))
 vi.mock('../video/previewProxy', () => ({ ensurePreviewProxy: vi.fn() }))
+vi.mock('../telemetry/motionWorker?modulePath', () => ({ default: 'motionWorker.js' }))
 vi.mock('../video/clipImport', () => ({ probeAndParseClip: vi.fn(), buildImportResult: vi.fn(), sliceClipTelemetry: vi.fn() }))
 vi.mock('../video/goproClipOrder', () => ({ orderAndValidateGoProClipPaths: vi.fn() }))
 vi.mock('../project/persistence', () => ({ loadProjectFromFile: vi.fn(), saveProjectToFile: vi.fn() }))

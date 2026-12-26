@@ -2157,7 +2157,8 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
             />
           </label>
 
-          {imported?.telemetry.sources && imported.telemetry.sources.gSource !== 'camera' ?
+          {imported?.telemetry.motion ? <span className="field__hint">{t('G-force mode is set in Sources.')}</span> :
+            imported?.telemetry.sources && imported.telemetry.sources.gSource !== 'camera' ?
             <span className="field__hint">{t(imported.telemetry.sources.gSource === 'recorded' ? 'VBO G channels' : 'GPS estimate')}</span> : <>
           <label className="field field--checkbox">
             <input

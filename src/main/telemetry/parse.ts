@@ -3,6 +3,7 @@ import { stat } from 'fs/promises'
 import gpmfExtract from 'gpmf-extract'
 import goproTelemetry from 'gopro-telemetry'
 import { normalizeTelemetry, type RawGoProTelemetry } from '../../shared/telemetry/normalize'
+import { archiveImu } from './archiveImu'
 import { filterGpsTrack } from '../../shared/telemetry/gpsTrackFilter'
 import type { TelemetryData } from '../../shared/types'
 
@@ -91,7 +92,7 @@ export async function parseGoProTelemetry(
     const raw = await goproTelemetry(
       { rawData: extracted.rawData, timing: extracted.timing },
       {
-        stream: ['GPS', 'ACCL', 'GYRO', 'GRAV'],
+        stream: ['GPS', 'ACCL', 'GYRO', 'GRAV', 'CORI'],
         GPS5Fix: MIN_GPS_FIX,
         GPS5Precision: MAX_GPS_PRECISION,
         progress: (fraction: number) => onProgress?.({ phase: 'parsing', fraction })
@@ -99,6 +100,8 @@ export async function parseGoProTelemetry(
     )
     onProgress?.({ phase: 'parsing', fraction: 1 })
     const normalized = normalizeTelemetry(raw as unknown as RawGoProTelemetry, videoDurationMs)
+    const archive = archiveImu(raw as unknown as RawGoProTelemetry, videoDurationMs)
+    if (archive) normalized.imuArchive = [archive]
     const filteredTrack = filterGpsTrack(normalized.samples)
     return { ...normalized, samples: filteredTrack.samples }
   } catch (err) {

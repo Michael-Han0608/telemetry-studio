@@ -697,7 +697,7 @@ export async function runExport(options: RunExportOptions): Promise<void> {
           height: settings.height,
           widgets,
           transparentHud: transparent,
-          telemetry: telemetry!,
+          telemetry: { ...telemetry!, imuArchive: undefined },
           startFinish,
           startFinishRadiusM,
           sectorTiming,

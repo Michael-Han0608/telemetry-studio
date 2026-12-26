@@ -1,8 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ExternalSources, GSource, ImportResult, TelemetrySample } from '@shared/types'
+import { MOTION_MODES, type ExternalSources, type GSource, type ImportResult, type MotionMode, type MotionSolution, type TelemetryData, type TelemetrySample } from '@shared/types'
 import { attachLog, cameraTrack, clockOffset, matchSpeeds, quality, scaleFor, selectSource, speedAt } from '@shared/telemetry/external'
 import { t, translatedError } from '../i18n'
 import { useProjectStore } from '../store/projectStore'
+
+const MODE_LABEL = {
+  legacy: 'Existing source / raw camera IMU', auto: 'Automatic (VQF with GPS fallback)',
+  gps: 'GPS estimate', static: 'Static 3D calibration', vqf: 'VQF dynamic compensation',
+  cori: 'GoPro CORI (HERO8 experimental)', fused: 'VQF + GPS blend'
+} as const
 
 function Trace({ points, duration, now, color, peak }: {
   points: TelemetrySample[]; duration: number; now: number; color: string; peak: number
@@ -34,6 +40,9 @@ export default function Sources({ imported, close, apply }: {
   const duration = original.videoDurationMs
   const now = useProjectStore(s => s.currentTimeMs)
   const [draft, setDraft] = useState(original.sources)
+  const [archive, setArchive] = useState(original.imuArchive)
+  const [mode, setMode] = useState<MotionMode | 'legacy'>(original.motion?.mode ?? 'legacy')
+  const [analysis, setAnalysis] = useState<{ telemetry: TelemetryData; solution: MotionSolution }>()
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [cursor, setCursor] = useState(now)
@@ -46,12 +55,49 @@ export default function Sources({ imported, close, apply }: {
   }, [])
   const chosen = useMemo(() => {
     try {
-      if (draft) return selectSource(original, draft)
-      const next = { ...original, ...camera }
+      const withArchive = { ...original, imuArchive: archive }
+      if (draft) return selectSource(withArchive, draft)
+      const next = { ...withArchive, ...camera, motion: original.sources?.useLog ? undefined : original.motion }
       delete next.sources
       return next
     } catch { return null }
-  }, [draft, original, camera])
+  }, [draft, original, camera, archive])
+  const solution = analysis?.telemetry === chosen && analysis.solution.mode === mode ? analysis.solution
+    : chosen?.motion?.mode === mode && chosen.imuArchive === original.imuArchive ? chosen.motion : undefined
+  const segments = solution?.segments ?? []
+  const coverage = segments.reduce((ms, s) => ms + s.endMs-s.startMs, 0) / Math.max(duration, 1)
+  const rates = Array.from(new Set(segments.map(s => Math.round(s.hz)))).sort((a,b) => a-b)
+  const channels = (key: 'accel' | 'gyro' | 'cori', stride: number) => (archive ?? []).reduce((n, a) => {
+    const data = a[key]
+    return n + (data.length*3/4-(data.endsWith('==')?2:data.endsWith('=')?1:0))/stride
+  },0)
+  async function readArchive(): Promise<void> {
+    setBusy(true)
+    try {
+      const next = await window.api.readImu(imported.clips, archive ?? [])
+      setArchive(next.length ? next : undefined)
+      setNotice(next.length ? t('High-rate IMU loaded.') : t('No high-rate IMU found.'))
+    } catch (error) { setNotice(translatedError(error)) }
+    finally { setBusy(false) }
+  }
+  async function analyze(commit: boolean): Promise<void> {
+    if (!chosen || busy) return
+    if (mode === 'legacy') {
+      if (commit) apply({ ...imported, telemetry: { ...chosen, motion: undefined } }, changed)
+      return
+    }
+    setBusy(true)
+    setNotice('')
+    try {
+      // Appending chapters retains the mode with no fit. Apply refits that
+      // state, and Analyze explicitly reruns a fit loaded from a project.
+      const cached = commit && (solution?.segments.length || analysis?.solution === solution) ? solution : undefined
+      const motion = cached ?? await window.api.analyzeMotion({ ...chosen, motion: undefined }, mode)
+      if (commit) apply({ ...imported, telemetry: { ...chosen, motion } }, changed)
+      else setAnalysis({ telemetry: chosen, solution: motion })
+    } catch (error) { setNotice(translatedError(error)) }
+    finally { setBusy(false) }
+  }
   const points = chosen?.samples ?? []
   const report = useMemo(() => quality(points, duration), [points, duration])
   const stats = useMemo(() => draft ? quality(draft.log.samples, duration) : null, [draft?.log, duration])
@@ -86,9 +132,9 @@ export default function Sources({ imported, close, apply }: {
     ? !original.sources || !draft || original.sources.useLog !== draft.useLog || draft.log !== original.sources.log ||
       draft.offsetMs !== original.sources.offsetMs || draft.driftMs !== original.sources.driftMs : false
   const logTime = draft ? (cursor - draft.offsetMs) / scaleFor(draft.log, draft.driftMs) : 0
-  return <dialog className="sources" ref={ref} onCancel={close} onKeyDown={e => e.stopPropagation()}>
-    <header><h2>{t('Sources')}</h2><button aria-label={t('Close')} onClick={close}>×</button></header>
-    <section>
+  return <dialog className="sources" ref={ref} aria-busy={busy} onCancel={e => { e.preventDefault(); if (!busy) close() }} onKeyDown={e => e.stopPropagation()}>
+    <header><h2>{t('Sources')}</h2><button aria-label={t('Close')} disabled={busy} onClick={close}>×</button></header>
+    <section inert={busy}>
       <div className="sources__row">
         <div className="sources__name"><b>{first.fileName}</b><small>{t('Camera')} · {camera.samples.length ? camera.gpsStream : t('No GPS')} · {original.accel.length} ACCL · {original.gyro.length} GYRO</small></div>
         <button disabled={busy} onClick={pick}>{t(draft ? 'Replace VBO' : 'Attach VBO')}</button>
@@ -107,17 +153,17 @@ export default function Sources({ imported, close, apply }: {
               <option disabled={!camera.samples.length} value="camera">{t('Camera GPS')}</option>
             </select>
           </label>
-          <label>{t('G-force')}
+          {mode === 'legacy' && <label>{t('G-force')}
             <select value={draft.gSource} onChange={e => change({ gSource: e.target.value as GSource })}>
               <option value="camera" disabled={!original.accel.length}>{t('Camera IMU')}</option>
               <option value="recorded" disabled={!canReadG || !showVbo}>{t('VBO G channels')}</option>
               <option value="gps">{t('GPS estimate')}</option>
             </select>
-          </label>
+          </label>}
         </div>
       </>}
       {showVbo && draft && <>
-        {draft.gSource === 'recorded' && <div className="sources__grid sources__polarity">
+        {mode === 'legacy' && draft.gSource === 'recorded' && <div className="sources__grid sources__polarity">
           <label><input type="checkbox" checked={!!draft.invertLateralG}
             onChange={e => change({ invertLateralG: e.target.checked })} />{t('Invert VBO lateral G')}</label>
           <label><input type="checkbox" checked={!!draft.invertLongitudinalG}
@@ -141,6 +187,36 @@ export default function Sources({ imported, close, apply }: {
             t('Clock hint only. Check alignment before applying.'))}>{t('Use video timestamp')}</button>
         </div>
       </>}
+      <h3>{t('G-force calculation')}</h3>
+      <div className="sources__grid">
+        <label>{t('G-force mode')}
+          <select value={mode} onChange={e => { setMode(e.target.value as typeof mode); setNotice('') }}>
+            <option value="legacy">{t(MODE_LABEL.legacy)}</option>
+            {MOTION_MODES.map(m => <option key={m} value={m}>{t(MODE_LABEL[m])}</option>)}
+          </select>
+        </label>
+        <div className="sources__buttons">
+          {(!archive?.length || archive.length < imported.clips.length) &&
+            <button onClick={readArchive}>{t('Read IMU from original clips')}</button>}
+          <button disabled={!chosen?.samples.length || mode === 'legacy' || mode === 'gps' || !archive?.length} onClick={() => void analyze(false)}>{t('Analyze motion')}</button>
+        </div>
+      </div>
+      {!!archive?.length && <small>{t('High-rate samples')} · {channels('accel',20).toLocaleString()} ACCL · {channels('gyro',20).toLocaleString()} GYRO · {channels('cori',24).toLocaleString()} CORI</small>}
+      {chosen && !points.length && mode !== 'legacy' && <p>{t('No GPS coverage. Choose a GPS source to calculate G-force in this mode.')}</p>}
+      {mode !== 'legacy' && mode !== 'gps' && <p>{t('Motion results depend on GPS and are estimates with helmet-mounted cameras.')}</p>}
+      {mode === 'auto' && <small>{t('Uses GPS estimates outside calibrated segments.')}</small>}
+      {mode !== 'auto' && mode !== 'legacy' && mode !== 'gps' && <small>{t('G-force is hidden outside calibrated segments.')}</small>}
+      {mode !== 'legacy' && mode !== 'gps' && solution && <p role="status">{segments.length
+        ? <>{t('Calibrated coverage')} {(coverage*100).toFixed(1)}% · {segments.length} {t('Segments')} · {rates.join(' / ')} Hz</>
+        : t('No segment passed calibration. Check IMU availability, GPS and driving movement.')}</p>}
+      {!!segments.length && <details><summary>{t('Calibration details')}</summary>
+        <table><thead><tr>{['Video time', 'G-force mode', 'Input rate', 'Lateral agreement', 'Longitudinal agreement', 'IMU offset'].map(label => <th key={label}>{t(label)}</th>)}</tr></thead>
+          <tbody>{segments.map(s => <tr key={s.startMs}>
+            <td>{(s.startMs/1000).toFixed(1)}–{(s.endMs/1000).toFixed(1)} s</td><td>{t(MODE_LABEL[s.method])}</td><td>{Math.round(s.hz)} Hz</td>
+            <td>{s.lateralCorrelation.toFixed(2)}</td><td>{s.longitudinalCorrelation.toFixed(2)}</td><td>{s.lagMs === null ? '—' : s.lagMs + ' ms'}</td>
+          </tr>)}</tbody>
+        </table>
+      </details>}
       {notice && <p role="status">{notice}</p>}
       {!chosen && draft && <p role="alert">{t(scaleFor(draft.log, draft.driftMs) <= 0
         ? 'Invalid clock adjustment.' : 'No overlap. Adjust the VBO offset.')}</p>}
@@ -165,8 +241,9 @@ export default function Sources({ imported, close, apply }: {
       </>}
     </section>
     <footer>
-      <button onClick={close}>{t('Cancel')}</button>
-      <button className="sources__apply" disabled={!chosen || busy} onClick={() => chosen && apply({ ...imported, telemetry: chosen }, changed)}>{t('Apply')}</button>
+      {busy && <span role="status">{t('Processing telemetry…')}</span>}
+      <button disabled={busy} onClick={close}>{t('Cancel')}</button>
+      <button className="sources__apply" disabled={!chosen || busy} onClick={() => void analyze(true)}>{t('Apply')}</button>
     </footer>
   </dialog>
 }

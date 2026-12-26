@@ -84,6 +84,8 @@ export interface TelemetrySampler {
   hasRollData: boolean
   /** Logged and computed G follow GPS coverage; neither implies a roll sensor. */
   gFollowsGps: boolean
+  /** G-force is configured from a calibrated motion stream. */
+  usesMotion: boolean
   /** Axis mapping auto-detected once for this session (see imuCalibration.ts). Callers can pass
    *  their own override (property-panel manual axis mapping) instead of using this default. */
   defaultAxisCalibration: AutoAxisCalibration
@@ -306,7 +308,16 @@ export function createTelemetrySampler(telemetry: TelemetryData): TelemetrySampl
   const accel = acceleration.samples
   const defaultAxisCalibration = calibrateAxes(acceleration, gravity.samples, samples)
 
-  const gSource = telemetry.sources?.gSource ?? 'camera'
+  const motion = telemetry.motion
+  const motionIndex = motion?.segments.map(s => ({ cts: s.startMs, ...s })) ?? []
+  const motionAt = (cts: number) => {
+    if (!Number.isFinite(cts)) return undefined
+    const s = motionIndex[findBracketIndex(motionIndex, cts)]
+    return s && cts >= s.startMs && cts <= s.endMs ? s : undefined
+  }
+  const explicitMotion = !!motion && motion.mode !== 'gps' && motion.mode !== 'auto'
+  const gSource = motion?.mode === 'gps' || motion?.mode === 'auto' ? 'gps' :
+    explicitMotion ? 'camera' : (telemetry.sources?.gSource ?? 'camera')
   const gpsG = gSource === 'camera' ? null : samples.map((s, i): GForceHistoryPoint => {
     if (gSource === 'recorded') return {
       cts: s.cts,
@@ -329,6 +340,15 @@ export function createTelemetrySampler(telemetry: TelemetryData): TelemetrySampl
   })
 
   function gForceAt(cts: number, smoothingMs = DEFAULT_GFORCE_SMOOTHING_MS, calibrationOverride?: AxisCalibration): GForceReading {
+    const segment = motionAt(cts)
+    if (segment) {
+      const window = Math.max(100, smoothingMs)
+      return {
+        lateralG: gaussianSmoothedValueAt(segment.points, cts, window, p => p.lateralG),
+        longitudinalG: gaussianSmoothedValueAt(segment.points, cts, window, p => p.longitudinalG)
+      }
+    }
+    if (explicitMotion) return { lateralG: 0, longitudinalG: 0 }
     if (gpsG) {
       if (!hasPositionAt(cts)) return { lateralG: 0, longitudinalG: 0 }
       return {
@@ -346,11 +366,21 @@ export function createTelemetrySampler(telemetry: TelemetryData): TelemetrySampl
   }
 
   function gForceHistoryAt(cts: number, windowMs: number, calibrationOverride?: AxisCalibration): GForceHistoryPoint[] {
+    const segment = motionAt(cts)
+    if (segment) {
+      const start = findBracketIndex(segment.points, cts-windowMs)
+      const end = findBracketIndex(segment.points, cts)
+      return segment.points.slice(start, end+1).filter(p => p.cts >= cts-windowMs)
+    }
+    if (explicitMotion) return []
     if (gpsG) {
       if (!hasPositionAt(cts)) return []
       const end = findBracketIndex(gpsG, cts)
-      const start = Math.max(smoothingRanges[end].start, findBracketIndex(gpsG, cts - windowMs))
-      return gpsG.slice(start, end + 1).filter(p => p.cts >= cts - windowMs)
+      const previous = motionIndex[findBracketIndex(motionIndex, cts)]
+      const afterMotion = previous && cts > previous.endMs ? previous.endMs : -Infinity
+      const startCts = Math.max(cts-windowMs, afterMotion)
+      const start = Math.max(smoothingRanges[end].start, findBracketIndex(gpsG, startCts))
+      return gpsG.slice(start, end + 1).filter(p => p.cts >= startCts && p.cts > afterMotion)
     }
     const range = acceleration.rangeAt(cts)
     if (!range) return []
@@ -398,10 +428,11 @@ export function createTelemetrySampler(telemetry: TelemetryData): TelemetrySampl
     hasAccelAt: acceleration.hasAt,
     hasGyroAt: rotation.hasAt,
     hasGravityAt: gravity.hasAt,
-    hasGForceAt: gpsG ? hasPositionAt : acceleration.hasAt,
+    hasGForceAt: cts => !!motionAt(cts) || (!explicitMotion && (gpsG ? hasPositionAt(cts) : acceleration.hasAt(cts))),
     hasRollAt: cts => gravity.hasAt(cts) || acceleration.hasAt(cts),
     hasRollData: gravity.samples.length > 0 || accel.length > 0,
     gFollowsGps: gpsG !== null,
+    usesMotion: explicitMotion,
     defaultAxisCalibration,
     gForceAt,
     gForceHistoryAt,

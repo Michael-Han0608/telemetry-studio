@@ -36,9 +36,13 @@ export function stitchClipTelemetry(clips: ClipTelemetryInput[]): TelemetryData 
     return { deviceName: '', gpsStream: 'GPS5', samples: [], videoDurationMs: 0, accel: [], gyro: [], gravity: [] }
   }
 
+  const imuArchive: NonNullable<TelemetryData['imuArchive']> = []
   const samples: TelemetryData['samples'] = []
   let offsetMs = 0
   for (const clip of clips) {
+    for (const raw of clip.telemetry.imuArchive ?? []) {
+      imuArchive.push({ ...raw, startMs: offsetMs + raw.startMs })
+    }
     for (const sample of clip.telemetry.samples) {
       const cts = sample.cts + offsetMs
       // GPS packet timing can extend a few milliseconds beyond a chapter's video duration.
@@ -54,6 +58,7 @@ export function stitchClipTelemetry(clips: ClipTelemetryInput[]): TelemetryData 
   const metadataSource = clips.find((c) => c.telemetry.samples.length > 0) ?? clips[0]
 
   return {
+    ...(imuArchive.length ? { imuArchive } : {}),
     deviceName: metadataSource.telemetry.deviceName,
     gpsStream: metadataSource.telemetry.gpsStream,
     samples,

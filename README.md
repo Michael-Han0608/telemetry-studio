@@ -5,7 +5,7 @@ standard MP4/MOV with a VBO recording, position the widgets, and export an MP4 o
 transparent HUD for compositing. Switch between English and Simplified Chinese on the
 welcome screen or in the editor.
 
-[简体中文使用说明 · 外部遥测、同步和工程恢复](docs/external-telemetry.zh-CN.md)
+[简体中文使用说明 · 外部遥测、同步和工程恢复](docs/external-telemetry.zh-CN.md) · [G 力模式与高频 IMU](docs/motion.zh-CN.md)
 
 Built with Electron, React, and TypeScript. Runs on Windows, macOS, and Linux.
 
@@ -22,6 +22,10 @@ speedometer widgets running together over real footage.
 
 ## Features
 
+- **High-rate GoPro motion** — in Sources, compare GPS-derived G, static calibration,
+  VQF 6D gravity compensation, an experimental HERO8 CORI reference, and a VQF/GPS blend.
+  Older projects keep the existing G-force source. Read high-rate IMU from the original
+  videos to try the new modes. These vehicle-plane readings are estimates.
 - **External telemetry** — choose Video + VBO for ordinary footage, or open Sources in a
   GoPro project. Choose GPS and G-force sources, inspect coverage and gaps, match speed
   traces or align by hand, then correct drift over the recording. The project keeps the

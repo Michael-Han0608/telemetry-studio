@@ -1,5 +1,5 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
-import type { OverlayExportRequest } from '../shared/export/overlayExport'
+import type { ClipInfo, ImuArchive, MotionMode, MotionSolution, TelemetryData, OverlayExportRequest } from '../shared/export/overlayExport'
 import type { VboLog, ImportResult, ProjectPayload, ImportProgress, VideoMeta, WidgetInstance, WidgetLayoutPreset, RecentProject, UpdateCheckResult } from '../shared/types'
 
 interface ExportProgress {
@@ -10,6 +10,8 @@ interface ExportProgress {
 interface Api {
   setLanguage: (lang: string) => void
   pickVideoFiles: () => Promise<string[]>
+  analyzeMotion: (telemetry: TelemetryData, mode: MotionMode) => Promise<MotionSolution>
+  readImu: (clips: ClipInfo[], archive: ImuArchive[]) => Promise<ImuArchive[]>
   pickVbo: () => Promise<VboLog | null>
   importVideo: (filePaths: string[], external?: boolean) => Promise<ImportResult>
   addClips: (existing: ImportResult, filePaths: string[]) => Promise<ImportResult>

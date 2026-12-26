@@ -82,7 +82,42 @@ export interface ImuSample {
   z: number
 }
 
+// Per-chapter, little-endian records with a local float64 timestamp and
+// float32 sensor channels. The sparse HUD streams remain backwards compatible.
+export interface ImuArchive {
+  startMs: number
+  durationMs: number
+  accel: string
+  gyro: string
+  cori: string
+}
+
+export type MotionMethod = 'static' | 'vqf' | 'cori' | 'fused'
+export const MOTION_MODES = ['auto', 'gps', 'static', 'vqf', 'cori', 'fused'] as const
+export type MotionMode = typeof MOTION_MODES[number]
+export interface MotionSegment {
+  method: MotionMethod
+  startMs: number
+  endMs: number
+  hz: number
+  restSeconds: number
+  lagMs: number | null
+  lateralCorrelation: number
+  longitudinalCorrelation: number
+  // Unit vectors in the fitted coordinate system, before heading correction.
+  up: number[]
+  forward: number[]
+  points: { cts: number; lateralG: number; longitudinalG: number }[]
+}
+
+export interface MotionSolution {
+  mode: MotionMode
+  segments: MotionSegment[]
+}
+
 export interface TelemetryData {
+  imuArchive?: ImuArchive[]
+  motion?: MotionSolution
   deviceName: string
   gpsStream: 'GPS5' | 'GPS9' | 'VBO' | 'none'
   sources?: ExternalSources

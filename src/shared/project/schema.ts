@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { MOTION_MODES } from '../types'
 import { FORMULA1_FONT_ID } from '../render/fonts'
 import { DEFAULT_THRESHOLD_METERS } from '../telemetry/laps'
 
@@ -518,7 +519,32 @@ export const imuSampleSchema = z.object({
   z: z.number()
 })
 
+const packedImu = (bytes: number) => z.base64().refine(s => {
+  const length = s.length / 4 * 3 - (s.endsWith('==') ? 2 : s.endsWith('=') ? 1 : 0)
+  return length % bytes === 0
+}, 'Invalid IMU record length')
+const imuArchiveSchema = z.object({
+  startMs: z.number().nonnegative(), durationMs: z.number().positive(),
+  accel: packedImu(20), gyro: packedImu(20), cori: packedImu(24)
+})
+export const motionModeSchema = z.enum(MOTION_MODES)
+const motionSegmentSchema = z.object({
+  method: z.enum(['static', 'vqf', 'cori', 'fused']),
+  startMs: z.number().nonnegative(), endMs: z.number().positive(), hz: z.number().positive(),
+  restSeconds: z.number().nonnegative(), lagMs: z.number().nullable(),
+  lateralCorrelation: z.number().min(-1).max(1), longitudinalCorrelation: z.number().min(-1).max(1),
+  up: z.array(z.number()).length(3), forward: z.array(z.number()).length(3),
+  points: z.array(z.object({ cts: z.number().nonnegative(), lateralG: z.number(), longitudinalG: z.number() })).min(2)
+}).refine(s => s.startMs === s.points[0].cts && s.endMs === s.points.at(-1)!.cts &&
+  s.points.every((p, i) => i === 0 || (p.cts > s.points[i-1].cts && p.cts-s.points[i-1].cts <= 100)), 'Invalid motion coverage')
+const motionSolutionSchema = z.object({ mode: motionModeSchema, segments: z.array(motionSegmentSchema) })
+  .refine(s => s.segments.every((p, i) => (s.mode === p.method || (s.mode === 'auto' && ['static','vqf'].includes(p.method))) &&
+    (i === 0 || p.startMs > s.segments[i-1].endMs)), 'Invalid motion segments')
+
 export const telemetryDataSchema = z.object({
+  imuArchive: z.array(imuArchiveSchema).refine(a => a.every((p, i) => i===0 ||
+    p.startMs >= a[i-1].startMs + a[i-1].durationMs - 0.001), 'Overlapping IMU archives').optional(),
+  motion: motionSolutionSchema.optional(),
   deviceName: z.string(),
   gpsStream: z.enum(['GPS5', 'GPS9', 'VBO', 'none']),
   sources: z.object({

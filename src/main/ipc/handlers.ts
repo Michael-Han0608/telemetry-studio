@@ -1,5 +1,8 @@
 import { ipcMain, dialog, BrowserWindow, app, type OpenDialogOptions } from 'electron'
 import { basename } from 'path'
+import { Worker } from 'node:worker_threads'
+import motionWorkerPath from '../telemetry/motionWorker?modulePath'
+import { motionModeSchema, telemetryDataSchema } from '../../shared/project/schema'
 import { readFile, stat } from 'fs/promises'
 import { cameraTrack, selectSource } from '../../shared/telemetry/external'
 import { parseVbo } from '../../shared/telemetry/vbo'
@@ -18,7 +21,7 @@ import { runExport, ExportCancelledError, InsufficientDiskSpaceError } from '../
 import { createTelemetrySampler } from '../../shared/telemetry/sampleAt'
 import { findDeliveryPreset, resolvePresetDimensions } from '../../shared/export/deliveryPresets'
 import { exportWidgets, overlayExportRequestSchema, type OverlayExportRequest } from '../../shared/export/overlayExport'
-import type { ImportResult, ProjectPayload, VideoMeta, WidgetInstance, WidgetLayoutPreset, RecentProject, UpdateCheckResult } from '../../shared/types'
+import type { ClipInfo, ImuArchive, MotionSolution, ImportResult, ProjectPayload, VideoMeta, WidgetInstance, WidgetLayoutPreset, RecentProject, UpdateCheckResult } from '../../shared/types'
 
 let chinese = false
 const PROJECT_FILTERS = [{ name: 'Telemetry Studio Project', extensions: ['gpo'] }]
@@ -85,6 +88,34 @@ export function registerIpcHandlers(): void {
     return parseVbo(await readFile(path, 'utf8'), basename(path))
   })
 
+  ipcMain.handle('telemetry:motion', async (_event, input: unknown, modeInput: unknown): Promise<MotionSolution> => {
+    const mode = motionModeSchema.parse(modeInput)
+    if (mode === 'gps') return { mode, segments: [] }
+    const telemetry = telemetryDataSchema.parse(input)
+    const worker = new Worker(motionWorkerPath, { workerData: { telemetry, mode }, execArgv: [] })
+    return await new Promise((resolve, reject) => {
+      worker.once('message', resolve)
+      worker.once('error', reject)
+      worker.once('exit', code => reject(new Error('Motion analysis worker exited (' + code + ')')))
+    })
+  })
+
+  ipcMain.handle('telemetry:read-imu', async (_event, clips: ClipInfo[], existing: ImuArchive[]): Promise<ImuArchive[]> => {
+    const archive = [...existing]
+    for (let i=0;i<clips.length;i++) {
+      const clip = clips[i]
+      if (archive.some(a => a.startMs === clip.startOffsetMs)) continue
+      if (!(await stat(clip.video.path).catch(() => null))?.isFile()) {
+        throw new Error('Source video not found: ' + clip.video.path)
+      }
+      const probed = await probeAndParseClip(clip.video.path, i, clips.length, undefined, true)
+      for (const part of probed.telemetry.imuArchive ?? []) {
+        archive.push({ ...part, startMs: part.startMs + clip.startOffsetMs, durationMs: clip.video.durationMs })
+      }
+    }
+    return archive.sort((a,b) => a.startMs-b.startMs)
+  })
+
   ipcMain.handle('video:import', async (event, filePaths: string[], external = false): Promise<ImportResult> => {
     const orderedPaths = orderAndValidateGoProClipPaths(filePaths)
     const probed: ProbedClip[] = []
@@ -132,6 +163,9 @@ export function registerIpcHandlers(): void {
     }
     const combined = buildImportResult([...existingProbed, ...newProbed], external)
     if (sources) combined.telemetry = selectSource(combined.telemetry, { ...sources, camera: cameraTrack(combined.telemetry) })
+    // Adding chapters changes the timeline. Never reuse previously fitted motion.
+    if (existing.telemetry.motion?.mode === 'gps') combined.telemetry.motion = { mode: 'gps', segments: [] }
+    else if (existing.telemetry.motion) combined.telemetry.motion = { mode: existing.telemetry.motion.mode, segments: [] }
     return combined
   })
 

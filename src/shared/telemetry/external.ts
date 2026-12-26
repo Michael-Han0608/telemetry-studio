@@ -23,7 +23,11 @@ export function scaleFor(log: VboLog, driftMs: number): number {
  * already shifted track. Re-opening, nudging or appending chapters is lossless. */
 export function selectSource(t: TelemetryData, sources: ExternalSources): TelemetryData {
   const { log, camera, offsetMs, driftMs, useLog } = sources
-  if (!useLog) return { ...t, ...camera, sources }
+  const prev = t.sources
+  const sameGps = useLog ? prev?.useLog && prev.log === log && prev.offsetMs === offsetMs && prev.driftMs === driftMs
+    : t.samples === camera.samples || (!!prev && !prev.useLog && prev.camera.samples === camera.samples)
+  const motion = sameGps ? t.motion : undefined
+  if (!useLog) return { ...t, ...camera, sources, motion }
   const scale = scaleFor(log, driftMs)
   if (!Number.isFinite(scale) || scale <= 0 || !Number.isFinite(offsetMs)) throw new Error('Invalid clock adjustment.')
   const samples: TelemetrySample[] = []
@@ -32,7 +36,7 @@ export function selectSource(t: TelemetryData, sources: ExternalSources): Teleme
     if (cts >= 0 && cts <= t.videoDurationMs) samples.push({ ...p, cts })
   }
   if (samples.length < 2) throw new Error('No overlap. Adjust the VBO offset.')
-  return { ...t, deviceName: log.fileName, gpsStream: 'VBO', samples, sources }
+  return { ...t, deviceName: log.fileName, gpsStream: 'VBO', samples, sources, motion }
 }
 
 export function quality(points: TelemetrySample[], duration: number) {
