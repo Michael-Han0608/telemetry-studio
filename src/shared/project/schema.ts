@@ -38,6 +38,7 @@ const gpsStyleSchema = z.object({
   ghostColor: z.string().default('#b026ff'),
   viewMode: z.enum(['full', 'window']).default('full'),
   windowRadiusM: z.number().default(25),
+  showCorners: z.boolean().default(false),
   showApexMarkers: z.boolean().default(false),
   apexMarkerColor: z.string().default('#ffd60a'),
   apexMinDropMps: z.number().default(8),
@@ -67,9 +68,22 @@ const latLonSchema = z.object({
   lon: z.number()
 })
 
+export const sectorMarkerSchema = z.object({
+  lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180),
+  anchor: z.object({ headingDeg: z.number().min(0).max(360), progress: z.number().gt(0).lt(1) }).optional()
+})
+const cornerPin = sectorMarkerSchema.extend({
+  anchor: z.object({ headingDeg: z.number().min(0).max(360), progress: z.number().min(0).max(1) })
+})
+export const cornersSchema = z.array(z.object({
+  name: z.string().trim().min(1).max(16),
+  origin: sectorMarkerSchema.pick({ lat: true, lon: true }),
+  entry: cornerPin, exit: cornerPin
+})).max(64).refine(items => new Set(items.map(item => item.name.toLowerCase())).size === items.length)
+
 const sectorTimingSchema = z.object({
-  s1: z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180) }).nullable(),
-  s2: z.object({ lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180) }).nullable()
+  s1: sectorMarkerSchema.nullable(),
+  s2: sectorMarkerSchema.nullable()
 }).default({ s1: null, s2: null })
 
 // .default({}) -- added after the project file format shipped, so an already-saved project (no
@@ -586,6 +600,7 @@ export const projectFileSchema = z.object({
     headingDeg: z.number().min(0).max(360).optional()
   }).nullable(),
   sectorTiming: sectorTimingSchema,
+  corners: cornersSchema.optional(),
   excludedLaps: z.record(z.string(), z.boolean()).default({}),
   // .default(...) -- added after the project file format shipped, so an already-saved project (which
   // always used the hardcoded default) still parses and keeps behaving exactly as it did before.

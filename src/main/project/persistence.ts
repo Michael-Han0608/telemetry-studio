@@ -26,6 +26,7 @@ async function saveProject(projectPath: string, payload: ProjectPayload): Promis
     gpsTrackFilterVersion: GPS_TRACK_FILTER_VERSION,
     widgets: payload.widgets as ProjectFile['widgets'],
     startFinish: payload.startFinish,
+    corners: payload.corners,
     sectorTiming: payload.sectorTiming ?? { s1: null, s2: null },
     excludedLaps: payload.excludedLaps ?? {},
     startFinishRadiusM: payload.startFinishRadiusM,
@@ -99,6 +100,7 @@ async function openProject(projectPath: string): Promise<ProjectPayload> {
     imported: { clips, telemetry },
     widgets: project.widgets as WidgetInstance[],
     startFinish: project.startFinish,
+    corners: project.corners,
     sectorTiming: project.sectorTiming,
     // Timestamp pairs match only their original interval; no raw-index migration is needed.
     excludedLaps: project.excludedLaps,

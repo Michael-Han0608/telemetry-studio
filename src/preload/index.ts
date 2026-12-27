@@ -9,6 +9,13 @@ export interface ExportProgress {
 }
 
 const api = {
+  readTrackLibrary: (): { raw: string | null } | null => ipcRenderer.sendSync('tracks:read'),
+  replaceTrackLibrary: (previous: string | null, next: string): boolean => ipcRenderer.sendSync('tracks:replace', previous, next),
+  onTracksChanged(callback: () => void) {
+    const listener = (): void => callback()
+    ipcRenderer.on('tracks:changed', listener)
+    return () => ipcRenderer.removeListener('tracks:changed', listener)
+  },
   setLanguage: (lang: string): void => ipcRenderer.send('ui:language', lang),
   pickVideoFiles: (): Promise<string[]> => ipcRenderer.invoke('video:pick'),
   analyzeMotion: (telemetry: TelemetryData, mode: MotionMode): Promise<MotionSolution> => ipcRenderer.invoke('telemetry:motion', telemetry, mode),

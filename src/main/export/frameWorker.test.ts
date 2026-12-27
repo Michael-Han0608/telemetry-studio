@@ -7,6 +7,9 @@ const data: FrameWorkerData = {
   telemetry: { deviceName: 'test', gpsStream: 'GPS5', videoDurationMs: 1000, samples: [], accel: [], gyro: [], gravity: [] },
   startFinish: { lat: 51, lon: -0.1 }, startFinishRadiusM: 6,
   sectorTiming: { s1: { lat: 51.001, lon: -0.1 }, s2: { lat: 51.002, lon: -0.1 } },
+  corners: [{ name: 'T1', origin: { lat: 30, lon: 106 },
+      entry: { lat: 30.001, lon: 106, anchor: { headingDeg: 22, progress: .1 } },
+      exit: { lat: 30.002, lon: 106, anchor: { headingDeg: 76, progress: .2 } } }],
   excludedLaps: { '1000:61000': true },
   crossingAdjustmentsMs: { '2': 40 }, ignoredCrossings: { '1': true },
   trimStartMs: 200, trimEndMs: 1000, defaultFontFamily: 'Arial',
@@ -38,7 +41,7 @@ it.each([undefined, false, true] as const)('passes transparentHud=%s, project la
     data.width, data.height, data.widgets, expect.any(Object), data.startFinish,
     data.startFinishRadiusM, data.crossingAdjustmentsMs, data.ignoredCrossings,
     data.trimEndMs, data.trimStartMs, data.defaultFontFamily, data.assetDirectories,
-    data.sectorTiming, data.excludedLaps, transparentHud
+    data.sectorTiming, data.excludedLaps, transparentHud, data.corners
   )
 })
 

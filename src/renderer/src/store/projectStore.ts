@@ -1,8 +1,8 @@
 import { create } from 'zustand'
-import type { CrossingAdjustments, CrossingIgnoreSet, ImportResult, LapExclusionSet, TimingLine, SectorTimingSettings } from '@shared/types'
-import { DEFAULT_SECTOR_TIMING } from '@shared/telemetry/trackTiming'
+import type { CrossingAdjustments, CrossingIgnoreSet, ImportResult, LapExclusionSet, TimingLine, SectorTimingSettings, TrackCorner } from '@shared/types'
+import { DEFAULT_SECTOR_TIMING, relocateSectorTiming } from '@shared/telemetry/trackTiming'
 import { FORMULA1_FONT_ID } from '@shared/render/fonts'
-import { crossingReferences, DEFAULT_THRESHOLD_METERS, remapCrossingEdits } from '@shared/telemetry/laps'
+import { crossingReferences, detectLapTiming, DEFAULT_THRESHOLD_METERS, remapCrossingEdits, sameTimingLine } from '@shared/telemetry/laps'
 
 interface ProjectState {
   imported: ImportResult | null
@@ -16,6 +16,8 @@ interface ProjectState {
    *  any future widget with the same need) -- set once, used everywhere. */
   startFinish: TimingLine | null
   sectorTiming: SectorTimingSettings
+  corners: TrackCorner[]
+  setCorners: (corners: TrackCorner[]) => void
   excludedLaps: LapExclusionSet
   /** Start/finish detection radius, meters -- see shared/telemetry/laps.ts's
    *  DEFAULT_THRESHOLD_METERS. Tighten it if the track's own layout passes close to the line at
@@ -51,16 +53,18 @@ interface ProjectState {
    *  (newly added clips are included in the export range by default); an explicit trim point
    *  somewhere in the middle is left alone. */
   updateImportedClips: (imported: ImportResult) => void
+  /** A confirmed GPS timeline replacement invalidates all crossing identities. */
+  replaceGpsSource: (imported: ImportResult) => void
   setCurrentTimeMs: (ms: number) => void
   setIsPlaying: (playing: boolean) => void
-  setStartFinish: (latLon: TimingLine | null) => void
+  setStartFinish: (latLon: TimingLine | null) => string | null
   setLineOptions: (options: Pick<TimingLine, 'interpolate' | 'headingDeg'>) => void
   setSectorTiming: (settings: SectorTimingSettings) => void
   setExcludedLaps: (excluded: LapExclusionSet) => void
   setLapExcluded: (key: string, excluded: boolean) => void
   setStartFinishRadiusM: (radiusM: number) => void
   /** Loading a saved project restores its own crossing adjustments verbatim (unlike setStartFinish,
-   *  which always resets them -- a freshly loaded project didn't just "change" its start/finish
+   *  which resets them when the line changes -- a freshly loaded project didn't just "change" its start/finish
    *  point, it's opening with whatever was already saved for it). */
   setCrossingAdjustmentsMs: (adjustments: CrossingAdjustments) => void
   /** Nudges one crossing's correction by deltaMs (additive -- repeated clicks accumulate). */
@@ -80,13 +84,24 @@ interface ProjectState {
   setIsExporting: (isExporting: boolean) => void
 }
 
-export const useProjectStore = create<ProjectState>((set) => ({
+function updatedTimeline(state: ProjectState, imported: ImportResult) {
+  return {
+    imported,
+    trimEndMs: state.imported && state.trimEndMs >= state.imported.telemetry.videoDurationMs
+      ? imported.telemetry.videoDurationMs
+      : state.trimEndMs
+  }
+}
+
+export const useProjectStore = create<ProjectState>((set, get) => ({
   imported: null,
   projectGeneration: 0,
   currentTimeMs: 0,
   isPlaying: false,
   startFinish: null,
   sectorTiming: DEFAULT_SECTOR_TIMING,
+  corners: [],
+  setCorners: (corners) => set({ corners }),
   excludedLaps: {},
   startFinishRadiusM: DEFAULT_THRESHOLD_METERS,
   crossingAdjustmentsMs: {},
@@ -103,6 +118,7 @@ export const useProjectStore = create<ProjectState>((set) => ({
       isPlaying: false,
       startFinish: null,
       sectorTiming: DEFAULT_SECTOR_TIMING,
+      corners: [],
       excludedLaps: {},
       startFinishRadiusM: DEFAULT_THRESHOLD_METERS,
       crossingAdjustmentsMs: {},
@@ -120,20 +136,33 @@ export const useProjectStore = create<ProjectState>((set) => ({
         crossingReferences(imported.telemetry.samples, startFinish, startFinishRadiusM),
         crossingAdjustmentsMs, ignoredCrossings
       ) : {}
-      return {
-        ...edits,
-        imported,
-        trimEndMs: previous && state.trimEndMs >= previous.telemetry.videoDurationMs
-          ? imported.telemetry.videoDurationMs
-          : state.trimEndMs
-      }
+      return { ...edits, ...updatedTimeline(state, imported) }
     }),
+  replaceGpsSource: (imported) => set(state => ({
+    ...updatedTimeline(state, imported), crossingAdjustmentsMs: {}, ignoredCrossings: {}, excludedLaps: {}
+  })),
   setCurrentTimeMs: (currentTimeMs) => set({ currentTimeMs }),
   setIsPlaying: (isPlaying) => set({ isPlaying }),
-  setStartFinish: (startFinish) => set({ startFinish, crossingAdjustmentsMs: {}, ignoredCrossings: {}, excludedLaps: {} }),
+  setStartFinish: (startFinish) => {
+    const { imported, startFinish: previous, startFinishRadiusM, sectorTiming } = get()
+    if (sameTimingLine(previous, startFinish)) return null
+    const moved = startFinish && (previous?.lat !== startFinish.lat || previous.lon !== startFinish.lon)
+    let next = sectorTiming
+    if (moved && imported && (sectorTiming.s1 || sectorTiming.s2)) {
+      // A line move resets crossing edits. Validate against those same unadjusted crossings.
+      const samples = imported.telemetry.samples
+      const { crossings } = detectLapTiming(samples, startFinish, startFinishRadiusM)
+      const result = relocateSectorTiming(samples, crossings, sectorTiming)
+      if ('error' in result) return result.error
+      next = result.settings
+    }
+    set({ startFinish, sectorTiming: next, crossingAdjustmentsMs: {}, ignoredCrossings: {}, excludedLaps: {} })
+    return null
+  },
   setLineOptions: (options) => set(state => {
     if (!state.startFinish || !state.imported) return state
     const startFinish = { ...state.startFinish, ...options }
+    if (sameTimingLine(state.startFinish, startFinish)) return state
     if (startFinish.headingDeg === undefined) delete startFinish.headingDeg
     const samples = state.imported.telemetry.samples
     return {
@@ -153,7 +182,9 @@ export const useProjectStore = create<ProjectState>((set) => ({
     else delete excludedLaps[key]
     return { excludedLaps }
   }),
-  setStartFinishRadiusM: (startFinishRadiusM) => set({ startFinishRadiusM, crossingAdjustmentsMs: {}, ignoredCrossings: {}, excludedLaps: {} }),
+  setStartFinishRadiusM: (startFinishRadiusM) => set(state =>
+    state.startFinishRadiusM === startFinishRadiusM ? state :
+      { startFinishRadiusM, crossingAdjustmentsMs: {}, ignoredCrossings: {}, excludedLaps: {} }),
   setCrossingAdjustmentsMs: (crossingAdjustmentsMs) => set({ crossingAdjustmentsMs }),
   nudgeCrossing: (index, deltaMs) =>
     set((state) => {

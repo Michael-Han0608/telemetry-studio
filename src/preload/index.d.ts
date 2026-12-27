@@ -8,6 +8,9 @@ interface ExportProgress {
 }
 
 interface Api {
+  readTrackLibrary: () => { raw: string | null } | null
+  replaceTrackLibrary: (previous: string | null, next: string) => boolean
+  onTracksChanged: (callback: () => void) => () => void
   setLanguage: (lang: string) => void
   pickVideoFiles: () => Promise<string[]>
   analyzeMotion: (telemetry: TelemetryData, mode: MotionMode) => Promise<MotionSolution>

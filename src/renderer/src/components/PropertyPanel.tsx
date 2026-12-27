@@ -2,7 +2,7 @@ import { t } from '../i18n'
 import { useEffect, useMemo, useState } from 'react'
 import BroadcastSectorSettings from './BroadcastSectorSettings'
 import { convertSpeed, convertToMps, speedUnitLabel, type SpeedUnit } from '@shared/units'
-import type { WidgetInstance, WidgetLayoutPreset } from '@shared/types'
+import type { TimingLine, WidgetInstance, WidgetLayoutPreset } from '@shared/types'
 import type { AutoAxisCalibration } from '@shared/telemetry/imuCalibration'
 import { GPS_STYLE_PRESETS, SPEEDOMETER_STYLE_PRESETS, TIMER_STYLE_PRESETS, type StylePreset } from '@shared/widgets/presets'
 import { DEFAULT_GPS_STYLE, type GpsWidgetStyle } from '@shared/render/drawGpsWidget'
@@ -24,7 +24,7 @@ import { DEFAULT_COMPASS_STYLE } from '@shared/render/drawCompass'
 import { DEFAULT_ACCEL_TIMER_STYLE } from '@shared/render/drawAccelTimer'
 import { FORMULA1_BOLD, FORMULA1_FONT_ID, FORMULA1_REGULAR } from '@shared/render/fonts'
 import { applyThemeToWidget, LAYOUT_THEMES, type LayoutTheme } from '@shared/widgets/themes'
-import { crossingHeadingAt, detectLapTiming, nearestLatLon, fastestLapRange } from '@shared/telemetry/laps'
+import { crossingHeadingAt, detectLapTiming, nearestLatLon, fastestLapRange, sameTimingLine } from '@shared/telemetry/laps'
 import { alignedX, alignedY, type HorizontalAlign, type VerticalAlign } from '@shared/widgets/alignment'
 import { useWidgetStore } from '../store/widgetStore'
 import { useProjectStore } from '../store/projectStore'
@@ -292,15 +292,24 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
 
   const heading = startFinish && imported && activeTab === 'widgets'
     ? crossingHeadingAt(imported.telemetry.samples, startFinish, startFinishRadiusM, currentTimeMs) : null
-  function changeDirection(headingDeg?: number): void {
-    if ((Object.keys(crossingAdjustmentsMs).length || Object.keys(ignoredCrossings).length)
-      && !window.confirm(t('Only edits on matching crossings will be kept. Continue?'))) return
-    setLineOptions({ headingDeg })
+  const hasLapEdits = [crossingAdjustmentsMs, ignoredCrossings, excludedLaps]
+    .some(edits => Object.keys(edits).length > 0)
+  function confirmResetLapEdits(): boolean {
+    return !hasLapEdits || window.confirm(t('This changes the timing line and clears crossing corrections, ignored crossings and excluded laps. Continue?'))
+  }
+  function changeOptions(options: Pick<TimingLine, 'headingDeg' | 'interpolate'>): void {
+    if (!startFinish || sameTimingLine(startFinish, { ...startFinish, ...options })) return
+    if (hasLapEdits && !window.confirm(t('Only edits on matching crossings will be kept. Continue?'))) return
+    setLineOptions(options)
   }
 
   function setGlobalStartFinishHere(): void {
     const latLon = imported ? nearestLatLon(imported.telemetry.samples, currentTimeMs) : null
-    if (latLon) setStartFinish({ ...latLon, interpolate: true })
+    // Re-selecting the same fix also keeps a locked direction and legacy timing mode.
+    if (!latLon || (startFinish?.lat === latLon.lat && startFinish.lon === latLon.lon)) return
+    if (!confirmResetLapEdits()) return
+    const error = setStartFinish({ ...latLon, interpolate: true })
+    if (error) window.alert(t('Start/finish and sector positions were left unchanged.') + '\n' + t(error))
   }
 
   return (
@@ -334,7 +343,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
             title={t("Scrub the video to the exact frame where you cross the line, then click this")}
           >{t("Set at current position")}</button>
           {startFinish && (
-            <button className="property-panel__delete" onClick={() => setStartFinish(null)}>{t("Clear")}</button>
+            <button className="property-panel__delete" onClick={() => { if (confirmResetLapEdits()) setStartFinish(null) }}>{t("Clear")}</button>
           )}
         </div>
         <span className="field__hint">
@@ -354,19 +363,22 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
                 max={40}
                 step={1}
                 value={startFinishRadiusM}
-                onChange={(e) => setStartFinishRadiusM(Number(e.target.value))}
+                onChange={(e) => {
+                  const radius = Number(e.target.value)
+                  if (radius !== startFinishRadiusM && confirmResetLapEdits()) setStartFinishRadiusM(radius)
+                }}
               />
             </label>
             <label className="field field--checkbox">
               <input type="checkbox" checked={!!startFinish.interpolate}
-                onChange={e => setLineOptions({ interpolate: e.target.checked })} />
+                onChange={e => changeOptions({ interpolate: e.target.checked })} />
               <span>{t('Interpolate crossing time')}</span>
             </label>
             <div className="property-panel__add-row">
               <button className="property-panel__add" disabled={heading === null}
-                onClick={() => heading !== null && changeDirection(heading)}>{t('Lock current direction')}</button>
+                onClick={() => heading !== null && changeOptions({ headingDeg: heading })}>{t('Lock current direction')}</button>
               {startFinish.headingDeg !== undefined && <button className="property-panel__delete"
-                onClick={() => changeDirection()}>{t('Auto')}</button>}
+                onClick={() => changeOptions({ headingDeg: undefined })}>{t('Auto')}</button>}
             </div>
             <span className="field__hint">{startFinish.headingDeg === undefined
               ? t('Automatic direction. Pause near the line while moving to lock a direction.')
@@ -376,7 +388,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
         )}
       </div>
 
-      <SectorTimingSettings />
+      <SectorTimingSettings setFinishHere={setGlobalStartFinishHere} />
 
       <div className="property-panel__section">
         <div className="property-panel__header">
@@ -809,6 +821,14 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
             <span className="field__hint">{t("Only draws the track shape between your trim start/end points, instead of the whole recording -- use this to exclude a bad-GPS stretch (e.g. parked under cover, sitting on the grid) by trimming it out of the video first.")}</span>
           )}
 
+          <label className="field field--checkbox">
+            <input
+              type="checkbox"
+              checked={!!style.showCorners}
+              onChange={(e) => updateWidget(selected.id, { style: { ...style, showCorners: e.target.checked } })}
+            />
+            <span>{t("Show corner regions and labels")}</span>
+          </label>
           <label className="field field--checkbox">
             <input
               type="checkbox"

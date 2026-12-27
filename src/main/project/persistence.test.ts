@@ -147,13 +147,20 @@ describe('project persistence', () => {
     const dir = mkdtempSync(join(tmpdir(), 'gpo-sectors-'))
     dirs.push(dir)
     const payload = makePayload(dir)
-    payload.sectorTiming = { s1: { lat: 30.0001, lon: 106.0002 }, s2: { lat: 30.0003, lon: 106.0004 } }
+    payload.sectorTiming = { s1: { lat: 30.0001, lon: 106.0002 }, s2: { lat: 30.0003000123, lon: 106.0004,
+      anchor: { headingDeg: 245.142, progress: 0.8534823130198298 } } }
+    payload.corners = [{ name: 'T1', origin: { lat: 30, lon: 106 },
+      entry: { lat: 30.001, lon: 106, anchor: { headingDeg: 22, progress: .1 } },
+      exit: { lat: 30.002, lon: 106, anchor: { headingDeg: 76, progress: .2 } } }]
     const file = join(dir, 'sectors.gpo')
     await saveProjectToFile(file, payload)
     expect((await loadProjectFromFile(file)).sectorTiming).toEqual(payload.sectorTiming)
     const older = JSON.parse(readFileSync(file, 'utf8'))
+    expect((await loadProjectFromFile(file)).corners).toEqual(payload.corners)
+    delete older.corners
     delete older.sectorTiming
     writeFileSync(file, JSON.stringify(older))
+    expect((await loadProjectFromFile(file)).corners).toBeUndefined()
     expect((await loadProjectFromFile(file)).sectorTiming).toEqual({ s1: null, s2: null })
   })
 

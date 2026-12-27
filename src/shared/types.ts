@@ -10,10 +10,22 @@ export interface TimingLine extends LatLon {
   headingDeg?: number
 }
 
+export interface TrackCorner {
+  name: string
+  /** Timing origin at creation. A later line move invalidates progress, not geography. */
+  origin: LatLon
+  entry: Required<SectorMarker>
+  exit: Required<SectorMarker>
+}
+
+export interface SectorMarker extends LatLon {
+  anchor?: { headingDeg: number; progress: number }
+}
+
 /** Fixed locations shared by sector results and live delta. S3 ends at startFinish. */
 export interface SectorTimingSettings {
-  s1: LatLon | null
-  s2: LatLon | null
+  s1: SectorMarker | null
+  s2: SectorMarker | null
 }
 
 /** Manual per-crossing time correction (ms, signed), keyed by the crossing's 0-based index in the
@@ -332,6 +344,7 @@ export interface ProjectPayload {
   startFinish: TimingLine | null
   /** Missing in older projects: use fixed thirds of one reference circuit, not thirds of each lap. */
   sectorTiming?: SectorTimingSettings
+  corners?: TrackCorner[]
   excludedLaps?: LapExclusionSet
   /** Start/finish detection radius, meters -- see shared/telemetry/laps.ts's
    *  DEFAULT_THRESHOLD_METERS (that constant is the default when this field is absent, e.g. an

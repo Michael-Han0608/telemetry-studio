@@ -272,6 +272,7 @@ export function registerIpcHandlers(): void {
         telemetry: payload.imported.telemetry,
         startFinish: payload.startFinish,
         sectorTiming: payload.sectorTiming,
+        corners: payload.corners,
         excludedLaps: payload.excludedLaps,
         startFinishRadiusM: payload.startFinishRadiusM,
         crossingAdjustmentsMs: payload.crossingAdjustmentsMs,

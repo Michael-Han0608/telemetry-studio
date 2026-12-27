@@ -1,4 +1,4 @@
-import type { TelemetrySample } from '../types'
+import type { LatLon, TelemetrySample } from '../types'
 import { canConnectGpsSamples } from './gpsContinuity'
 
 export interface ProjectedPoint {
@@ -11,14 +11,20 @@ export interface ProjectedPoint {
 const EARTH_RADIUS_M = 6371000
 
 /** Flattens lat/lon into local planar meters via an equirectangular projection centered on the track's mean latitude. */
-export function projectTrack(samples: TelemetrySample[]): ProjectedPoint[] {
-  if (samples.length === 0) return []
+export function projectCoordinates(samples: TelemetrySample[]) {
   const meanLat = samples.reduce((sum, s) => sum + s.lat, 0) / samples.length
   const cosMeanLat = Math.cos((meanLat * Math.PI) / 180)
-
-  return samples.map((s, i) => ({
+  return (s: LatLon): ProjectedPoint => ({
     x: ((s.lon * Math.PI) / 180) * cosMeanLat * EARTH_RADIUS_M,
-    y: ((s.lat * Math.PI) / 180) * EARTH_RADIUS_M,
+    y: ((s.lat * Math.PI) / 180) * EARTH_RADIUS_M
+  })
+}
+
+export function projectTrack(samples: TelemetrySample[]): ProjectedPoint[] {
+  if (samples.length === 0) return []
+  const project = projectCoordinates(samples)
+  return samples.map((s, i) => ({
+    ...project(s),
     ...(i > 0 && !canConnectGpsSamples(samples[i - 1], s) ? { breakBefore: true } : {})
   }))
 }

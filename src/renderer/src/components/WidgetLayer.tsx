@@ -1,6 +1,7 @@
 import { CSSProperties, useMemo, useState } from 'react'
 import type { TelemetrySampler } from '@shared/telemetry/sampleAt'
 import { detectLapTiming, getLapStateAt } from '@shared/telemetry/laps'
+import { projectCorners, verifiedCorners } from '@shared/telemetry/corners'
 import { computeTrackTiming, getTrackSectorStateAt, getTrackSectorSummaryAt, getTrackDeltaStateAt } from '@shared/telemetry/trackTiming'
 import { computeCurrentLapSpeedTrace, computeLapSpeedTraces } from '@shared/telemetry/speedTrace'
 import type { SessionSummaryData } from '@shared/render/drawSessionSummary'
@@ -55,6 +56,9 @@ function WidgetLayer({ style, frameWidth, frameHeight, sampler, currentTimeMs }:
     () => (sampler && crossings ? computeTrackTiming(sampler.samples, crossings, sectorTiming, excludedNumbers) : null),
     [sampler, crossings, sectorTiming, excludedNumbers]
   )
+  const corners = useProjectStore(s => s.corners)
+  const cornerOverlay = useMemo(() => projectCorners(sampler?.samples ?? [], verifiedCorners(timing, startFinish, corners)),
+    [sampler, timing, startFinish, corners])
   const lapState = useMemo(() => (crossings ? getLapStateAt(crossings, currentTimeMs, sampler?.samples, excludedNumbers) : null), [crossings, currentTimeMs, sampler, excludedNumbers])
   const sectorState = useMemo(
     () => (timing ? getTrackSectorStateAt(timing, currentTimeMs) : null),
@@ -140,6 +144,7 @@ function WidgetLayer({ style, frameWidth, frameHeight, sampler, currentTimeMs }:
           lapState={lapState}
           sectorState={sectorState}
           deltaState={deltaState}
+          cornerOverlay={cornerOverlay}
           ghostPosition={ghostPosition}
           sessionSummaryData={sessionSummaryData}
           trimStartMs={trimStartMs}

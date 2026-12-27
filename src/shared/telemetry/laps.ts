@@ -8,6 +8,11 @@ export { distanceMeters } from './gpsContinuity'
 // are persisted in ProjectPayload/the project file schema, not just used by lap detection.
 export type { LatLon, CrossingAdjustments, CrossingIgnoreSet }
 
+export function sameTimingLine(a: TimingLine | null, b: TimingLine | null): boolean {
+  return a === b || (!!a && !!b && a.lat === b.lat && a.lon === b.lon &&
+    a.headingDeg === b.headingDeg && !!a.interpolate === !!b.interpolate)
+}
+
 export interface LapHistoryEntry {
   lapNumber: number
   timeMs: number

@@ -1,6 +1,7 @@
 import type { ProjectedPoint } from '../telemetry/interpolate'
 import type { TrackBounds } from '../telemetry/sampleAt'
 import { lerpColor, scaleToRect, type Canvas2DLike, type CanvasImageLike, type Rect } from './canvas2d'
+import { resolveFontStack } from './fonts'
 import { createRectFitTransform } from './layout'
 
 /** Traces a smooth curve through every point (quadratic segments via midpoints, each raw point as
@@ -68,6 +69,7 @@ export interface GpsWidgetStyle {
   /** 'window' mode only -- half-width of the zoomed view, in meters (e.g. 25 shows a ~50m-wide
    *  area centered on the current position). */
   windowRadiusM: number
+  showCorners?: boolean
   /** Plots a small marker at each detected corner apex (see shared/telemetry/apex.ts) directly on
    *  the track outline -- shows WHERE the corners are, not just a floating speed number elsewhere
    *  (that's what the Apex Speed Callout widget already shows). Detection is independent of that
@@ -103,6 +105,7 @@ export const DEFAULT_GPS_STYLE: GpsWidgetStyle = {
   ghostColor: '#b026ff',
   viewMode: 'full',
   windowRadiusM: 25,
+  showCorners: false,
   showApexMarkers: false,
   apexMarkerColor: '#ffd60a',
   apexMinDropMps: 8,
@@ -201,6 +204,7 @@ export interface DrawGpsWidgetOptions {
   /** Only relevant when style.showApexMarkers is true -- one entry per detected apex, resolved by
    *  the caller via sampler.positionAt(event.cts) (see shared/telemetry/apex.ts). */
   apexPositions?: ProjectedPoint[]
+  cornerOverlay?: import('../telemetry/corners').CornerOverlay[]
 }
 
 /**
@@ -269,6 +273,48 @@ export function drawGpsWidget(ctx: Canvas2DLike, options: DrawGpsWidgetOptions):
     ctx.beginPath()
     tracePath(ctx, screenPoints)
     ctx.stroke()
+    ctx.restore()
+  }
+
+  if (style.showCorners && options.cornerOverlay?.length) {
+    ctx.save()
+    if (ctx.clip) {
+      ctx.beginPath()
+      ctx.moveTo(rect.x, rect.y)
+      ctx.lineTo(rect.x + rect.w, rect.y)
+      ctx.lineTo(rect.x + rect.w, rect.y + rect.h)
+      ctx.lineTo(rect.x, rect.y + rect.h)
+      ctx.closePath()
+      ctx.clip()
+    }
+    const fontSize = Math.min(rect.w, rect.h) * .055
+    ctx.font = fontSize + 'px ' + resolveFontStack(undefined, 'bold')
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.lineJoin = 'round'
+    ctx.lineCap = 'round'
+    ctx.globalAlpha = 1
+    for (const corner of options.cornerOverlay) {
+      ctx.strokeStyle = '#ffb454'
+      ctx.lineWidth = Math.max(lineWidth * 1.5, fontSize * .28)
+      for (const path of corner.paths) {
+        ctx.beginPath()
+        tracePath(ctx, path.map(project))
+        ctx.stroke()
+      }
+    }
+    ctx.fillStyle = '#fff2dc'
+    ctx.strokeStyle = '#17171b'
+    ctx.lineWidth = fontSize * .24
+    for (const corner of options.cornerOverlay) {
+      const { x, y } = project(corner.center)
+      if (x < rect.x || x > rect.x + rect.w || y < rect.y || y > rect.y + rect.h) continue
+      const pad = ctx.measureText(corner.name).width / 2 + fontSize * .2
+      const labelX = Math.max(rect.x + pad, Math.min(rect.x + rect.w - pad, x))
+      const labelY = y < rect.y + fontSize * 1.8 ? y + fontSize : y - fontSize
+      ctx.strokeText(corner.name, labelX, labelY)
+      ctx.fillText(corner.name, labelX, labelY)
+    }
     ctx.restore()
   }
 

@@ -71,6 +71,7 @@ export interface WidgetDrawContext {
   ghostPosition?: ProjectedPoint | null
   /** Only relevant for a 'gpsTrack' widget with style.showApexMarkers -- one projected position per
    *  detected apex (see apexEvents), resolved by the caller via sampler.positionAt(event.cts). */
+  cornerOverlay?: import('../telemetry/corners').CornerOverlay[]
   apexPositions?: ProjectedPoint[]
   /** Only relevant for a 'speedDistanceGraph' widget -- completed-lap traces are shared/precomputed
    *  once (don't depend on cts); the current-lap trace is resolved fresh every frame. */
@@ -157,6 +158,7 @@ function renderWidgetContent(ctx: Canvas2DLike, widget: WidgetInstance, rect: Re
         speedBounds: data.speedBounds,
         coloredTrackImage,
         ghostPosition: data.ghostPosition,
+        cornerOverlay: data.cornerOverlay,
         apexPositions: data.apexPositions
       })
       return

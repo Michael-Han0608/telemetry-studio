@@ -25,7 +25,8 @@ async function start(): Promise<void> {
     data.assetDirectories,
     data.sectorTiming,
     data.excludedLaps,
-    data.transparentHud
+    data.transparentHud,
+    data.corners
   )
   port!.on('message', (request: FrameRequest) => {
     if (request.kind !== 'render') return

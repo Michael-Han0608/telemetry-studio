@@ -30,6 +30,7 @@ interface Props {
   lapState: LapState | null
   sectorState: SectorState | null
   deltaState: DeltaState | null
+  cornerOverlay: import('@shared/telemetry/corners').CornerOverlay[]
   ghostPosition: ProjectedPoint | null
   sessionSummaryData: SessionSummaryData | null
   trimStartMs: number
@@ -57,7 +58,7 @@ function WidgetBox({
   lapState,
   sectorState,
   deltaState,
-  ghostPosition,
+  ghostPosition, cornerOverlay,
   sessionSummaryData,
   trimStartMs,
   sessionEndMs,
@@ -207,6 +208,7 @@ function WidgetBox({
           lapState={lapState}
           sectorState={sectorState}
           deltaState={deltaState}
+          cornerOverlay={cornerOverlay}
           ghostPosition={ghostPosition}
           sessionSummaryData={sessionSummaryData}
           trimStartMs={trimStartMs}

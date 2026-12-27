@@ -35,6 +35,67 @@ beforeEach(() => {
   useProjectStore.setState({ imported: null, projectGeneration: 0, currentTimeMs: 0, trimStartMs: 0, trimEndMs: 0, excludedLaps: {} })
 })
 
+describe('timing line changes', () => {
+  const line = { lat: 30, lon: 106, headingDeg: 270, interpolate: true }
+  beforeEach(() => {
+    const store = useProjectStore.getState()
+    store.setImported(imported('first.mp4', 200_000))
+    store.setStartFinish(line)
+    store.nudgeCrossing(0, 20)
+    store.ignoreCrossing(1)
+    store.setLapExcluded('70000:130000', true)
+  })
+
+  it('keeps all three manual decisions and the saved state on equivalent writes', () => {
+    const before = useProjectStore.getState()
+    expect(before.setStartFinish({ ...line })).toBeNull()
+    before.setStartFinishRadiusM(before.startFinishRadiusM)
+    before.setLineOptions({ headingDeg: 270, interpolate: true })
+    expect(useProjectStore.getState()).toBe(before)
+    expect(before.crossingAdjustmentsMs).toEqual({ '0': 20 })
+    expect(before.ignoredCrossings).toEqual({ '1': true })
+    expect(before.excludedLaps).toEqual({ '70000:130000': true })
+  })
+
+  it('treats omitted interpolation as nearest-fix timing and respects real option changes', () => {
+    const store = useProjectStore.getState()
+    store.setStartFinish({ lat: 30, lon: 106 })
+    store.nudgeCrossing(0, 20)
+    const before = useProjectStore.getState()
+    store.setStartFinish({ lat: 30, lon: 106, interpolate: false })
+    expect(useProjectStore.getState()).toBe(before)
+    store.setStartFinish({ lat: 30, lon: 106, interpolate: true })
+    expect(useProjectStore.getState().crossingAdjustmentsMs).toEqual({})
+  })
+
+  it('keeps cleared manual pins intact on a failed restore and permits explicit reset', () => {
+    const store = useProjectStore.getState()
+    const pins = { s1: null, s2: { lat: 30, lon: 106.001, anchor: { progress: .98, headingDeg: 270 } } }
+    store.setSectorTiming(pins)
+    store.setStartFinish(null)
+    const cleared = useProjectStore.getState()
+    expect(cleared.sectorTiming).toBe(pins)
+    expect(cleared.startFinish).toBeNull()
+    expect(store.setStartFinish({ ...line })).toMatch(/complete circuit/)
+    expect(useProjectStore.getState()).toBe(cleared)
+    store.setSectorTiming({ s1: null, s2: null })
+    expect(store.setStartFinish({ ...line })).toBeNull()
+  })
+
+  it('resets lap decisions explicitly on a GPS source change even with the same timing line', () => {
+    const store = useProjectStore.getState()
+    store.setTrim(5000, 95000)
+    const next = imported('first.mp4', 200_000)
+    store.replaceGpsSource(next)
+    const after = useProjectStore.getState()
+    expect(after.imported).toBe(next)
+    expect(after.startFinish).toBe(store.startFinish)
+    expect(after.sectorTiming).toBe(store.sectorTiming)
+    expect(after).toMatchObject({ crossingAdjustmentsMs: {}, ignoredCrossings: {}, excludedLaps: {},
+      trimStartMs: 5000, trimEndMs: 95000, projectGeneration: store.projectGeneration })
+  })
+})
+
 describe('manual lap results', () => {
   it('restores one result without changing crossings or other manual decisions', () => {
     const store = useProjectStore.getState()

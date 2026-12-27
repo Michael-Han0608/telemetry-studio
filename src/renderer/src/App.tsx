@@ -106,6 +106,15 @@ function UpdateBanner({
   )
 }
 
+// Only persisted fields participate. Playback, selection and library edits
+// must not change the project's save indicator or close protection.
+function projectSnapshot() {
+  const { imported, projectGeneration, startFinish, startFinishRadiusM, sectorTiming, corners, excludedLaps,
+    crossingAdjustmentsMs, ignoredCrossings, trimStartMs, trimEndMs, defaultFontFamily } = useProjectStore.getState()
+  return [projectGeneration, imported, useWidgetStore.getState().widgets, startFinish, startFinishRadiusM,
+    sectorTiming, corners, excludedLaps, crossingAdjustmentsMs, ignoredCrossings, trimStartMs, trimEndMs, defaultFontFamily]
+}
+
 function App(): React.JSX.Element {
   const language = useLanguage()
   useEffect(() => { setLanguage(language) }, [])
@@ -120,11 +129,14 @@ function App(): React.JSX.Element {
   const imported = useProjectStore((s) => s.imported)
   const setImported = useProjectStore((s) => s.setImported)
   const updateImportedClips = useProjectStore((s) => s.updateImportedClips)
+  const replaceGpsSource = useProjectStore((s) => s.replaceGpsSource)
   const startFinish = useProjectStore((s) => s.startFinish)
   const setStartFinish = useProjectStore((s) => s.setStartFinish)
   const startFinishRadiusM = useProjectStore((s) => s.startFinishRadiusM)
   const setStartFinishRadiusM = useProjectStore((s) => s.setStartFinishRadiusM)
   const sectorTiming = useProjectStore((s) => s.sectorTiming)
+  const corners = useProjectStore((s) => s.corners)
+  const setCorners = useProjectStore((s) => s.setCorners)
   const setSectorTiming = useProjectStore((s) => s.setSectorTiming)
   const excludedLaps = useProjectStore((s) => s.excludedLaps)
   const setExcludedLaps = useProjectStore((s) => s.setExcludedLaps)
@@ -148,7 +160,14 @@ function App(): React.JSX.Element {
   const canRedo = useWidgetStore((s) => s.canRedo)
   const [status, setStatus] = useState<'idle' | 'loading' | 'error'>('idle')
   const [error, setError] = useState<string | null>(null)
-  const [savedPath, setSavedPath] = useState<string | null>(null)
+  const [saved, setSaved] = useState<ReturnType<typeof projectSnapshot> | null>(null)
+  const dirty = !!imported && (!saved || projectSnapshot().some((value, i) => value !== saved[i]))
+  useEffect(() => {
+    if (!dirty) return
+    const prevent = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true }
+    window.addEventListener('beforeunload', prevent)
+    return () => window.removeEventListener('beforeunload', prevent)
+  }, [dirty])
   const [importProgress, setImportProgress] = useState<ImportProgress | null>(null)
   const [exportState, setExportState] = useState<
     | { phase: 'idle' }
@@ -335,7 +354,7 @@ function App(): React.JSX.Element {
     startFinish,
     startFinishRadiusM,
 
-    sectorTiming,
+    sectorTiming, corners,
 
     excludedLaps,
     crossingAdjustmentsMs,
@@ -350,7 +369,7 @@ function App(): React.JSX.Element {
     startFinish,
     startFinishRadiusM,
 
-    sectorTiming,
+    sectorTiming, corners,
 
     excludedLaps,
     crossingAdjustmentsMs,
@@ -384,7 +403,7 @@ function App(): React.JSX.Element {
 
   async function handleImport(external = false): Promise<void> {
     setError(null)
-    setSavedPath(null)
+    if (dirty && !window.confirm(t('Discard unsaved project changes?'))) return
     const filePaths = await window.api.pickVideoFiles()
     if (filePaths.length === 0) return
 
@@ -428,7 +447,7 @@ function App(): React.JSX.Element {
 
   async function handleOpenProject(): Promise<void> {
     setError(null)
-    setSavedPath(null)
+    if (dirty && !window.confirm(t('Discard unsaved project changes?'))) return
     setStatus('loading')
     try {
       const project = await window.api.loadProject()
@@ -441,6 +460,7 @@ function App(): React.JSX.Element {
       setStartFinish(project.startFinish)
       setStartFinishRadiusM(project.startFinishRadiusM)
 
+      setCorners(project.corners ?? [])
       setSectorTiming(project.sectorTiming ?? { s1: null, s2: null })
 
       setExcludedLaps(project.excludedLaps ?? {})
@@ -448,6 +468,7 @@ function App(): React.JSX.Element {
       setIgnoredCrossings(project.ignoredCrossings)
       setTrim(project.trimStartMs, project.trimEndMs)
       setDefaultFontFamily(project.defaultFontFamily)
+      setSaved(projectSnapshot())
       setStatus('idle')
       refreshRecentProjects()
     } catch (err) {
@@ -459,7 +480,7 @@ function App(): React.JSX.Element {
 
   async function handleOpenRecentProject(projectPath: string): Promise<void> {
     setError(null)
-    setSavedPath(null)
+    if (dirty && !window.confirm(t('Discard unsaved project changes?'))) return
     setStatus('loading')
     try {
       const project = await window.api.loadProjectFromPath(projectPath)
@@ -468,6 +489,7 @@ function App(): React.JSX.Element {
       setStartFinish(project.startFinish)
       setStartFinishRadiusM(project.startFinishRadiusM)
 
+      setCorners(project.corners ?? [])
       setSectorTiming(project.sectorTiming ?? { s1: null, s2: null })
 
       setExcludedLaps(project.excludedLaps ?? {})
@@ -475,6 +497,7 @@ function App(): React.JSX.Element {
       setIgnoredCrossings(project.ignoredCrossings)
       setTrim(project.trimStartMs, project.trimEndMs)
       setDefaultFontFamily(project.defaultFontFamily)
+      setSaved(projectSnapshot())
       setStatus('idle')
     } catch (err) {
       console.error('[project] recent-project load failed:', err)
@@ -499,6 +522,7 @@ function App(): React.JSX.Element {
       setStartFinish(project.startFinish)
       setStartFinishRadiusM(project.startFinishRadiusM)
 
+      setCorners(project.corners ?? [])
       setSectorTiming(project.sectorTiming ?? { s1: null, s2: null })
 
       setExcludedLaps(project.excludedLaps ?? {})
@@ -524,13 +548,14 @@ function App(): React.JSX.Element {
     if (!imported) return
     setError(null)
     try {
+      const writing = projectSnapshot()
       const path = await window.api.saveProject({
         imported,
         widgets,
         startFinish,
         startFinishRadiusM,
 
-        sectorTiming,
+        sectorTiming, corners,
 
         excludedLaps,
         crossingAdjustmentsMs,
@@ -541,7 +566,7 @@ function App(): React.JSX.Element {
       })
       if (path) {
         setStatus('idle')
-        setSavedPath(path)
+        if (writing[0] === useProjectStore.getState().projectGeneration) setSaved(writing)
         refreshRecentProjects()
       }
     } catch (err) {
@@ -560,7 +585,7 @@ function App(): React.JSX.Element {
     setCancelRequested(false)
     try {
       const path = await window.api.exportVideo(
-        { imported, widgets, startFinish, startFinishRadiusM, sectorTiming, excludedLaps, crossingAdjustmentsMs, ignoredCrossings, trimStartMs, trimEndMs, defaultFontFamily },
+        { imported, widgets, startFinish, startFinishRadiusM, sectorTiming, corners, excludedLaps, crossingAdjustmentsMs, ignoredCrossings, trimStartMs, trimEndMs, defaultFontFamily },
         exportPresetId === SOURCE_QUALITY_PRESET_ID ? undefined : exportPresetId,
         overlayRequest
       )
@@ -614,7 +639,7 @@ function App(): React.JSX.Element {
           startFinish,
           startFinishRadiusM,
 
-          sectorTiming,
+          sectorTiming, corners,
 
           excludedLaps,
           crossingAdjustmentsMs,
@@ -656,10 +681,10 @@ function App(): React.JSX.Element {
           if (timingChanged) {
             const edits = [crossingAdjustmentsMs, ignoredCrossings, excludedLaps].some(m => Object.keys(m).length)
             if (edits && !window.confirm(t('Changing the GPS timeline will clear manual lap adjustments and exclusions. Continue?'))) return
-            setStartFinish(startFinish)
+            replaceGpsSource(next)
+          } else {
+            updateImportedClips(next)
           }
-          updateImportedClips(next)
-          setSavedPath(null)
           setError(null)
           setStatus('idle')
           setShowSources(false)
@@ -676,7 +701,7 @@ function App(): React.JSX.Element {
                 document.querySelector('video')?.pause()
                 setShowSources(true)
               }}>{t('Sources')}</button>
-            {savedPath && <span className="toolbar__saved-hint">{t("Saved")}</span>}
+            {imported && <span className="toolbar__saved-hint">{dirty ? t("Unsaved") : t("Saved")}</span>}
             <button
               className="import-button import-button--ghost"
               onClick={() => setShowShortcutsHelp(true)}

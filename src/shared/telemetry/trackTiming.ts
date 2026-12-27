@@ -1,11 +1,13 @@
-import type { LatLon, SectorTimingSettings, TelemetrySample } from '../types'
+import type { LatLon, SectorMarker, SectorTimingSettings, TelemetrySample } from '../types'
 import type { DeltaState, LapDistanceCurve } from './deltaTime'
-import { canConnectGpsSamples, distanceMeters, isGpsRangeContinuous } from './gpsContinuity'
+import { canConnectGpsSamples, distanceMeters, GPS_MOTION_LIMITS, isGpsRangeContinuous } from './gpsContinuity'
+import { crossingHeadingAt, nearestLatLon } from './laps'
 import { findBracketIndex } from './interpolate'
 import { getSectorStateAt, type SectorBoundary, type SectorState } from './sectors'
 
 export const DEFAULT_SECTOR_TIMING: SectorTimingSettings = { s1: null, s2: null }
 const CORRIDOR_M = 30
+const ROUTE_SPACING_M = 2
 const STOP_SPEED_MPS = 1
 const STOP_DURATION_MS = 10_000
 
@@ -16,7 +18,7 @@ interface Route {
   origin: LatLon
   project: (point: LatLon, lower?: number, upper?: number) => { distance: number; error: number } | null
 }
-export interface TimingGate extends LatLon { distanceM: number; manual: boolean }
+export interface TimingGate extends SectorMarker { distanceM: number; manual: boolean }
 export interface TimingLap {
   lapNumber: number
   start: number
@@ -35,6 +37,7 @@ export interface TimingLap {
 export interface TrackTimingModel {
   crossings: number[]
   referenceLapNumber: number | null
+  geometry?: Route
   route: LatLon[]
   routeLengthM: number
   gates: { s1: TimingGate; s2: TimingGate } | null
@@ -88,7 +91,7 @@ function makeRoute(samples: TelemetrySample[]): Route | null {
   for (let i = 1; i < samples.length; i++) {
     const previous = points[points.length - 1]
     const length = distanceMeters(previous, samples[i])
-    if (length < 2 && i < samples.length - 1) continue
+    if (length < ROUTE_SPACING_M && i < samples.length - 1) continue
     if (length <= 0) continue
     points.push({ ...samples[i], ...xy(samples[i]), distance: previous.distance + length })
   }
@@ -131,7 +134,7 @@ function makeRoute(samples: TelemetrySample[]): Route | null {
   }
 }
 
-function pointOnRoute(route: Route, distance: number): LatLon {
+export function pointOnRoute(route: Route, distance: number): LatLon {
   for (let i = 1; i < route.points.length; i++) {
     const b = route.points[i], a = route.points[i - 1]
     if (b.distance < distance) continue
@@ -139,6 +142,144 @@ function pointOnRoute(route: Route, distance: number): LatLon {
     return { lat: a.lat + (b.lat - a.lat) * f, lon: a.lon + (b.lon - a.lon) * f }
   }
   return route.points[route.points.length - 1]
+}
+
+export function anchorAt(route: Route, distance: number): NonNullable<SectorMarker['anchor']> {
+  // Span several of the 2 m reference segments to reduce heading noise.
+  const a = pointOnRoute(route, Math.max(0, distance - 4))
+  const b = pointOnRoute(route, Math.min(route.length, distance + 4))
+  return {
+    progress: distance / route.length,
+    headingDeg: (360 + Math.atan2((b.lon - a.lon) * Math.cos(route.origin.lat * Math.PI / 180),
+      b.lat - a.lat) * 180 / Math.PI) % 360
+  }
+}
+
+const AMBIGUOUS_MARKER = 'Sector position is ambiguous or inconsistent with this route. Set the markers again.'
+
+function sameDirection(a: number, b: number): boolean {
+  return Math.cos((a - b) * Math.PI / 180) > 0
+}
+
+function matchesAnchor(anchor: NonNullable<SectorMarker['anchor']>, distance: number, heading: number, length: number) {
+  return Math.abs(distance - anchor.progress * length) <= CORRIDOR_M &&
+    sameDirection(anchor.headingDeg, heading)
+}
+
+// Work with separate local minima, never a clipped point at a search boundary.
+export function locateMarker(route: Route, marker: SectorMarker, movingStart: boolean, circularCorner = false) {
+  const matches: { distance: number; error: number }[] = []
+  const points = route.points
+  // Project on each segment, retaining only local minima in along-track order.
+  const projections = points.slice(1).map((b, i) => {
+    const a = points[i]
+    const x = (marker.lon - route.origin.lon) * Math.cos(route.origin.lat * Math.PI / 180) * Math.PI * 6371000 / 180
+    const y = (marker.lat - route.origin.lat) * Math.PI * 6371000 / 180
+    const dx = b.x - a.x, dy = b.y - a.y
+    const f = Math.min(1, Math.max(0, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy)))
+    return { distance: a.distance + f * (b.distance - a.distance), error: Math.hypot(x - a.x - f * dx, y - a.y - f * dy) }
+  })
+  for (const [i, p] of projections.entries()) {
+    if (p.error > CORRIDOR_M || p.error > (projections[i - 1]?.error ?? Infinity) ||
+        p.error > (projections[i + 1]?.error ?? Infinity)) continue
+    if (marker.anchor) {
+      const heading = anchorAt(route, p.distance).headingDeg
+      // Progress belongs to the old origin. Direction is still geographic.
+      if (movingStart ? !sameDirection(marker.anchor.headingDeg, heading)
+        : !matchesAnchor(marker.anchor, p.distance, heading, route.length)) continue
+    }
+    matches.push(p)
+  }
+  matches.sort((a, b) => a.error - b.error)
+  const first = matches[0]
+  // A systematic offset can put a legacy coordinate directly on the wrong
+  // straight. Without independent direction/progress, any distinct minimum
+  // in the GPS corridor is a competitor, even if the nearest error is zero.
+  if (!first) return null
+  // Switching from nearest-fix to interpolated crossings can shift the
+  // origin slightly within the same reference segment.
+  const restored = movingStart && marker.anchor &&
+    Math.abs(marker.anchor.progress * route.length - first.distance) < ROUTE_SPACING_M
+  for (const p of matches) {
+    if (Math.abs(p.distance - first.distance) < 5) continue
+    // Corner arcs may wrap across a moved finish. An endpoint and a
+    // projection within the same 5 m along the closed lap are one pass,
+    // even when the endpoint is the closer fix. Sector gates stay linear.
+    if (circularCorner && movingStart && marker.anchor &&
+        route.length - Math.abs(p.distance - first.distance) < 5) continue
+    // The cut in a closed lap can create a spurious minimum at distance 0
+    // or length. Require improvement across the cut and, for sector
+    // gates, agreement with the saved progress.
+    if ((restored || (circularCorner && movingStart && marker.anchor)) && (
+      (p.distance === 0 && route.length - first.distance <= CORRIDOR_M && projections.at(-1)!.error < p.error) ||
+      (p.distance === route.length && first.distance <= CORRIDOR_M && projections[0].error < p.error)
+    )) continue
+    if (!marker.anchor || movingStart || p.error - first.error <= Math.max(2, 2 * first.error)) return null
+  }
+  return first
+}
+
+// Compare each return to the first pass on its own distance scale. Near
+// the timing line the matching segment can be on either side of the seam.
+function followsFirstPass(route: Route, firstLength: number, from: number, to: number): boolean {
+  const { points } = route
+  const start = points[from].distance, length = points[to].distance - start
+  if (Math.abs(length - firstLength) > firstLength * .10) return false
+  const tolerance = GPS_MOTION_LIMITS.positionToleranceM
+  let missed = 0, squaredError = 0
+  for (let i = from + 1; i <= to; i++) {
+    const p = points[i], span = p.distance - points[i - 1].distance
+    const target = (p.distance - start) * firstLength / length
+    const errorAt = (d: number) => route.project(p, Math.max(0, d - CORRIDOR_M),
+      Math.min(firstLength, d + CORRIDOR_M))?.error ?? CORRIDOR_M
+    let error = errorAt(target)
+    if (target < CORRIDOR_M) error = Math.min(error, errorAt(target + firstLength))
+    if (target > firstLength - CORRIDOR_M) error = Math.min(error, errorAt(target - firstLength))
+    // Weight by travelled metres so slow sections cannot hide a different
+    // lobe. Require 95% coverage per pass and at most one corridor of gaps.
+    if (error > tolerance) missed += span
+    if (missed > Math.min(length * .05, CORRIDOR_M)) return false
+    squaredError += span * error * error
+  }
+  // Same close-match RMS limit as the saved GPS outline comparison.
+  return Math.sqrt(squaredError / length) <= tolerance * 2 / 3
+}
+
+// A second visit near the line alone may be a legitimate false crossing.
+// Divide only at observed local returns and require every pass to agree.
+function repeatedCircuit(route: Route): boolean {
+  const { points, length } = route
+  if (length < 100) return false
+  const returns: number[] = []
+  for (let i = 1; i + 1 < points.length; i++) {
+    const p = points[i]
+    if (p.distance < 50 || length - p.distance < 50) continue
+    const error = distanceMeters(p, route.origin)
+    if (error <= CORRIDOR_M && error <= distanceMeters(points[i - 1], route.origin) &&
+        error <= distanceMeters(points[i + 1], route.origin)) returns.push(i)
+  }
+  for (const [index, first] of returns.entries()) {
+    const firstLength = points[first].distance, copies = Math.round(length / firstLength)
+    if (copies < 2 || copies > returns.length - index + 1) continue
+    const average = length / copies
+    if (Math.abs(firstLength - average) > average * .05) continue
+    let from = first, cursor = index
+    for (let pass = 2; pass <= copies; pass++) {
+      let to = points.length - 1
+      if (pass < copies) {
+        const expected = average * pass
+        // Scan forward once, using a distinct observed return for each pass.
+        if (++cursor >= returns.length) break
+        while (cursor + 1 < returns.length && Math.abs(points[returns[cursor + 1]].distance - expected) <
+            Math.abs(points[returns[cursor]].distance - expected)) cursor++
+        to = returns[cursor]
+      }
+      if (!followsFirstPass(route, firstLength, from, to)) break
+      if (pass === copies) return true
+      from = to
+    }
+  }
+  return false
 }
 
 /** First arrival at a reference distance. Plateau GPS jitter never manufactures elapsed distance. */
@@ -191,6 +332,26 @@ function mapLap(samples: TelemetrySample[], lapNumber: number, start: number, en
  */
 export function computeTrackTiming(samples: TelemetrySample[], crossings: number[], settings = DEFAULT_SECTOR_TIMING,
   excluded?: ReadonlySet<number>): TrackTimingModel {
+  return buildTiming(samples, crossings, settings, excluded, false)
+}
+
+/** Rebase fixed pins only. A unique direction-compatible projection and
+ * valid S1/S2 order are required before either marker can be changed. */
+export function relocateSectorTiming(samples: TelemetrySample[], crossings: number[], settings: SectorTimingSettings):
+  { settings: SectorTimingSettings } | { error: string } {
+  const model = buildTiming(samples, crossings, settings, undefined, true)
+  if (!model.gates) return { error: model.error! }
+  const relocate = (key: keyof SectorTimingSettings): SectorMarker | null => {
+    const marker = settings[key]
+    if (!marker) return null
+    const anchor = model.gates![key].anchor!
+    return { ...marker, anchor: { progress: anchor.progress, headingDeg: marker.anchor?.headingDeg ?? anchor.headingDeg } }
+  }
+  return { settings: { s1: relocate('s1'), s2: relocate('s2') } }
+}
+
+function buildTiming(samples: TelemetrySample[], crossings: number[], settings: SectorTimingSettings,
+  excluded: ReadonlySet<number> | undefined, movingStart: boolean): TrackTimingModel {
   const model: TrackTimingModel = { crossings, referenceLapNumber: null, route: [], routeLengthM: 0,
     gates: null, error: null, laps: [], boundaries: [], curves: [] }
   let route: Route | null = null
@@ -202,24 +363,33 @@ export function computeTrackTiming(samples: TelemetrySample[], crossings: number
       const points = lapSamples(samples, crossings[i - 1], crossings[i])
       if (!allowStop && stoppedAt(points) !== null) continue
       route = makeRoute(points)
+      if (route && repeatedCircuit(route)) route = null
       if (route) { model.referenceLapNumber = i; break chooseRoute }
     }
   }
   if (!route) { model.error = 'A continuous, complete circuit is needed to establish fixed sector locations.'; return model }
+  model.geometry = route
   model.route = route.points.map(({ lat, lon }) => ({ lat, lon }))
   model.routeLengthM = route.length
-  const gate = (manual: LatLon | null, fraction: number): TimingGate | null => {
+  let ambiguous = false
+  const gate = (manual: SectorMarker | null, fraction: number): TimingGate | null => {
     const point = manual ?? pointOnRoute(route!, route!.length * fraction)
-    const distance = manual ? route!.project(point)?.distance : route!.length * fraction
-    return distance === undefined ? null : { lat: point.lat, lon: point.lon, distanceM: distance, manual: !!manual }
+    const distance = manual ? locateMarker(route!, manual, movingStart)?.distance : route!.length * fraction
+    if (distance === undefined) {
+      if (route!.project(point)) ambiguous = true
+      return null
+    }
+    return { lat: point.lat, lon: point.lon, distanceM: distance, manual: !!manual, anchor: anchorAt(route!, distance) }
   }
   const s1 = gate(settings.s1, 1 / 3), s2 = gate(settings.s2, 2 / 3)
+  if (ambiguous) { model.error = AMBIGUOUS_MARKER; return model }
   if (!s1 || !s2) { model.error = 'A sector marker is more than 30 m from the reference circuit. Choose a point on the track.'; return model }
   if (s1.distanceM < 5 || s2.distanceM - s1.distanceM < 5 || route.length - s2.distanceM < 5) {
     model.error = 'Sector markers must follow the driving direction: start/finish → S1 → S2 → start/finish, at least 5 m apart.'
     return model
   }
   model.gates = { s1, s2 }
+  if (movingStart) return model // Validation only. Compute lap results after the edit is committed.
   for (let i = 0; i < crossings.length; i++) {
     const start = crossings[i]
     const completed = i + 1 < crossings.length
@@ -241,8 +411,70 @@ export function computeTrackTiming(samples: TelemetrySample[], crossings: number
   return model
 }
 
+export function trackDistanceAt(model: TrackTimingModel, cts: number): number | null {
+  const lap = lapAt(model, cts)
+  if (!lap || lap.reason || !lap.times.length || cts > lap.validUntil || lap.excluded) return null
+  return lapDistanceAt(lap, cts)
+}
+
 function lapAt(model: TrackTimingModel, cts: number): TimingLap | undefined {
   return model.laps.find((lap) => cts >= lap.start && (cts < lap.end || (!lap.completed && cts === lap.end)))
+}
+
+function lapDistanceAt(lap: TimingLap, cts: number): number {
+  let lo = 0, hi = lap.times.length - 1
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1
+    if (lap.times[mid] <= cts) lo = mid
+    else hi = mid - 1
+  }
+  let distance = lap.distances[lo]
+  if (lo + 1 < lap.times.length) {
+    const f = (cts - lap.times[lo]) / (lap.times[lo + 1] - lap.times[lo])
+    distance += (lap.distances[lo + 1] - distance) * Math.max(0, Math.min(1, f))
+  }
+  return distance
+}
+
+export function markerCoordinate(value: number): string {
+  return value.toFixed(7)
+}
+
+/** A playback time identifies a pass. Typed coordinates alone must resolve uniquely. */
+export function planSectorEdit(samples: TelemetrySample[], model: TrackTimingModel, settings: SectorTimingSettings,
+  key: keyof SectorTimingSettings, input: LatLon | number): { settings: SectorTimingSettings } | { error: string } {
+  let marker: SectorMarker
+  if (typeof input === 'number') {
+    const point = nearestLatLon(samples, input)
+    if (!point) return { error: 'No reliable GPS at the current frame. Choose a frame with GPS to set a marker.' }
+    const lap = lapAt(model, input)
+    const headingDeg = crossingHeadingAt(samples, point, CORRIDOR_M, input)
+    marker = lap && lap.times.length && input <= lap.validUntil && headingDeg !== null
+      ? { ...point, anchor: { headingDeg, progress: lapDistanceAt(lap, input) / model.routeLengthM } }
+      : point
+  } else {
+    const shown = settings[key] ?? model.gates?.[key]
+    const same = shown && Number(markerCoordinate(shown.lat)) === Number(markerCoordinate(input.lat)) &&
+      Number(markerCoordinate(shown.lon)) === Number(markerCoordinate(input.lon))
+    // Re-applying a manual pin must retain the full precision and source anchor.
+    if (same && settings[key]) return { settings }
+    if (same) {
+      const { lat, lon, anchor } = shown
+      return { settings: { ...settings, [key]: { lat, lon, anchor } } }
+    }
+    marker = { lat: input.lat, lon: input.lon }
+  }
+  const checked = computeTrackTiming(samples, model.crossings, { ...settings, [key]: marker })
+  if (!checked.gates) return { error: checked.error! }
+  const { lat, lon, anchor, distanceM } = checked.gates[key]
+  // Even a unique nearest branch can be wrong if a small adjustment moved
+  // the original branch just outside the corridor. Require an explicit pass.
+  const previous = settings[key]
+  if (typeof input !== 'number' && previous?.anchor && distanceMeters(previous, input) <= CORRIDOR_M &&
+      !matchesAnchor(previous.anchor, distanceM, anchor!.headingDeg, checked.routeLengthM)) {
+    return { error: AMBIGUOUS_MARKER }
+  }
+  return { settings: { ...settings, [key]: { lat, lon, anchor } } }
 }
 
 export function getTrackSectorStateAt(model: TrackTimingModel, cts: number): SectorState | null {
@@ -278,17 +510,7 @@ export function getTrackDeltaStateAt(model: TrackTimingModel, cts: number): Delt
   const baseline = model.curves.filter((c) => c.lapEndCts <= lap.start)
     .reduce<LapDistanceCurve | null>((best, c) => !best || c.totalTimeMs < best.totalTimeMs ? c : best, null)
   if (!baseline) return empty
-  let lo = 0, hi = lap.times.length - 1
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1
-    if (lap.times[mid] <= cts) lo = mid
-    else hi = mid - 1
-  }
-  let distance = lap.distances[lo]
-  if (lo + 1 < lap.times.length) {
-    const f = (cts - lap.times[lo]) / (lap.times[lo + 1] - lap.times[lo])
-    distance += (lap.distances[lo + 1] - distance) * Math.max(0, Math.min(1, f))
-  }
+  const distance = lapDistanceAt(lap, cts)
   const elapsed = cts - lap.start
   const deltaMs = elapsed - baseline.timeAtDistance(distance)
   return { deltaMs, baselineLapMs: baseline.totalTimeMs, predictedLapMs: baseline.totalTimeMs + deltaMs,

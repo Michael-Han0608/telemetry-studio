@@ -847,6 +847,35 @@ body {
   color: var(--text-dim);
 }
 
+.track-suggestion {
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+.track-suggestion strong { color: var(--text); }
+.track-suggestion button { justify-self: start; }
+
+.track-library {
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 12px;
+  min-width: 0;
+}
+.corner-row, .corner-wrap { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.corner-row strong { overflow-wrap: anywhere; flex: 1; color: #ffb454; }
+.corner-row .corner-active { color: #3ddc71; }
+.corner-row button { padding: 3px 5px; background: #33343c; color: #eee; border: 0; border-radius: 4px; cursor: pointer; }
+.corner-editor .sector-marker-coordinates button { margin-top: 5px; width: 100%; }
+.track-library summary { cursor: pointer; font-weight: 600; }
+.track-library > :not(summary) { margin-top: 8px; }
+.track-library > span { display: block; }
+.track-library .field select, .track-library .field input { width: 100%; min-width: 0; }
+.track-library button:disabled { opacity: 0.5; cursor: default; }
+
 .property-panel__add-row {
   display: flex;
   flex-wrap: wrap;

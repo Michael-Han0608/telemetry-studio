@@ -51,7 +51,7 @@ export function computeOverlayRoi(frameWidth: number, frameHeight: number, widge
   // overview can do so too: its live dot still interpolates the full sampler, including bracketing
   // fixes outside the trim. Keep those dynamic pixels until their extents are available here.
   if (widgets.some((widget) => widget.type === 'gpsTrack' && (
-    widget.style.viewMode === 'window' || widget.style.trimAware || widget.style.showGhost || widget.style.showApexMarkers
+    widget.style.viewMode === 'window' || widget.style.trimAware || widget.style.showGhost || widget.style.showApexMarkers || widget.style.showCorners
   ))) return fullFrame
 
   // Custom images are width-capped, but an enlarged tall/square image can exceed the widget's

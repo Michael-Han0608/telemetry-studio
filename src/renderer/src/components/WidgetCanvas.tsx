@@ -27,6 +27,7 @@ interface Props {
   lapState: LapState | null
   sectorState: SectorState | null
   deltaState: DeltaState | null
+  cornerOverlay: import('@shared/telemetry/corners').CornerOverlay[]
   ghostPosition: ProjectedPoint | null
   sessionSummaryData: SessionSummaryData | null
   trimStartMs: number
@@ -45,7 +46,7 @@ function WidgetCanvas({
   lapState,
   sectorState,
   deltaState,
-  ghostPosition,
+  ghostPosition, cornerOverlay,
   sessionSummaryData,
   trimStartMs,
   sessionEndMs,
@@ -209,7 +210,7 @@ function WidgetCanvas({
       lapState,
       sectorState,
       deltaState,
-      ghostPosition,
+      ghostPosition, cornerOverlay,
       sessionSummaryData: sessionSummaryData ?? undefined,
       trimStartMs,
       sessionEndMs,
@@ -244,7 +245,7 @@ function WidgetCanvas({
     lapState,
     sectorState,
     deltaState,
-    ghostPosition,
+    ghostPosition, cornerOverlay,
     sessionSummaryData,
     trimStartMs,
     sessionEndMs,

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { LatLon, TelemetrySample } from '../types'
 import { getBroadcastTimingFrame } from './broadcastSectors'
 import { detectLapTiming } from './laps'
-import { computeTrackTiming, getTrackDeltaStateAt, getTrackSectorStateAt, getTrackSectorSummaryAt } from './trackTiming'
+import { computeTrackTiming, planSectorEdit, relocateSectorTiming, getTrackDeltaStateAt, getTrackSectorStateAt, getTrackSectorSummaryAt } from './trackTiming'
 
 function point(fraction: number, radius = 80): LatLon {
   return { lat: 30 + radius * Math.sin(fraction * 2 * Math.PI) / 111195,
@@ -19,6 +19,150 @@ const samples = sequence(circle(0), circle(60_000, 66_000), circle(126_000, 54_0
 const crossings = [0, 60_000, 126_000, 180_000, 240_000]
 
 describe('shared fixed-position track timing', () => {
+  it.each([126000, 180000])('skips a repeated reference ending at %s and uses a later single lap', end => {
+    const single = computeTrackTiming(samples, [0, end, 240000])
+    // At 126s the remaining two laps must be separated by the next real crossing.
+    const candidates = computeTrackTiming(samples, [0, ...crossings.filter(t => t >= end)])
+    expect(candidates.referenceLapNumber).toBe(2)
+    expect(candidates.routeLengthM).toBeCloseTo(2 * Math.PI * 80, 0)
+    expect(computeTrackTiming(samples, [0, end]).gates).toBeNull()
+    if (end === 126000) expect(single.gates).toBeNull()
+  })
+
+  it.each([2, 3, 7])('rejects %i merged laps despite a short GPS deviation near the seam', laps => {
+    // Only a few metres near the second finish exceed the 15 m GPS tolerance.
+    const data = sequence(...Array.from({ length: laps + 2 }, (_, lap) =>
+      circle(lap * 60000, 60000, 175).map((p, i) => {
+        const offset = lap === 1 ? Math.max(0, 17 - Math.abs(i - 235) * 3) : 0
+        return { ...p, ...point(i / 240, 175 + offset) }
+      })))
+    const end = laps * 60000
+    expect(computeTrackTiming(data, [0, end]).gates).toBeNull()
+    const model = computeTrackTiming(data, [0, end, end + 60000, end + 120000])
+    expect(model.referenceLapNumber).toBe(2)
+    expect(model.curves.map(c => c.lapNumber)).toEqual([2, 3])
+    expect(getTrackDeltaStateAt(model, end + 62000).baselineLapMs).toBe(60000)
+  })
+
+  it('distinguishes a compact figure eight from two or three concatenated copies of it', () => {
+    // Four passes, 28 m wide and 60 m tall, sampled at 10 Hz.
+    const data = Array.from({ length: 1201 }, (_, i) => {
+      const u = i * 2 * Math.PI / 300
+      const speed = Math.hypot(14 * Math.cos(u), 60 * Math.cos(2 * u)) * 2 * Math.PI / 30
+      return { lat: 30 + 30 * Math.sin(2 * u) / 111195,
+        lon: 106 + 14 * Math.sin(u) / (111195 * Math.cos(Math.PI / 6)),
+        cts: i * 100, altitude: 0, speed2D: speed, speed3D: speed }
+    })
+    const { crossings } = detectLapTiming(data, data[9], 5)
+    expect(crossings).toEqual([900, 30900, 60900, 90900])
+    const model = computeTrackTiming(data, crossings)
+    expect(model.curves).toHaveLength(3)
+    expect(model.routeLengthM).toBeCloseTo(250.960, 2)
+    for (const end of crossings.slice(2)) {
+      expect(computeTrackTiming(data, [crossings[0], end]).gates).toBeNull()
+    }
+  })
+
+  it('keeps a legitimate circuit passing the line twice when the two lobes differ', () => {
+    const other = circle(60000).map(p => ({ ...p, lon: 2 * point(0).lon - p.lon }))
+    const model = computeTrackTiming(sequence(circle(0), other), [0, 120000])
+    expect(model.routeLengthM).toBeCloseTo(4 * Math.PI * 80, 0)
+    expect(model.gates).not.toBeNull()
+  })
+
+  it('uses direction and progress rather than hopping onto a nearby return straight', () => {
+    // Two 200 m straights run in opposite directions, 16 m apart.
+    const xy = (x: number, y: number) => ({ lat: 30 + y / 111195, lon: 106 + x / (111195 * Math.cos(Math.PI / 6)) })
+    const loop = Array.from({ length: 217 }, (_, i) => {
+      const d = 2 * i
+      const position = d <= 200 ? xy(d, 0) : d <= 216 ? xy(200, d - 200) :
+        d <= 416 ? xy(416 - d, 16) : xy(0, 432 - d)
+      return { ...position, cts: i * 200, altitude: 0, speed2D: 10, speed3D: 10 }
+    })
+    const times = [0, 43200]
+    const auto = { s1: null, s2: null }
+    const first = planSectorEdit(loop, computeTrackTiming(loop, times), auto, 's1', 5000)
+    if ('error' in first) throw new Error(first.error)
+    const second = planSectorEdit(loop, computeTrackTiming(loop, times, first.settings), first.settings, 's2', 31600)
+    if ('error' in second) throw new Error(second.error)
+    const original = computeTrackTiming(loop, times, second.settings)
+    const marker = original.gates!.s2
+    expect(marker.anchor!.progress).toBeCloseTo(316 / 432, 3)
+    for (const dy of [7.9, 8, 8.1, 13, 14, 16]) {
+      const shifted = loop.map(p => ({ ...p, lat: p.lat + dy / 111195 }))
+      const model = computeTrackTiming(shifted, [0, 43200], original.gates!)
+      expect(model.gates!.s2.distanceM).toBeCloseTo(316, 1)
+      const displayed = { lat: +marker.lat.toFixed(7), lon: +marker.lon.toFixed(7) }
+      const reapplied = planSectorEdit(shifted, model, second.settings, 's2', displayed)
+      if ('error' in reapplied) throw new Error(reapplied.error)
+      expect(reapplied.settings).toBe(second.settings)
+      const edited = planSectorEdit(shifted, model, second.settings, 's2', { ...displayed, lon: displayed.lon + 0.00001 })
+      expect(edited).toEqual({ error: expect.stringMatching(/ambiguous/) })
+      // Isolate S2: even landing exactly on the other straight must not mint a new anchor.
+      const legacy = computeTrackTiming(shifted, times, { s1: second.settings.s1, s2: displayed })
+      expect(legacy.error).toMatch(/ambiguous/)
+      expect(legacy.gates).toBeNull()
+    }
+    const offset = loop.map(p => ({ ...p, lat: p.lat + 16 / 111195 }))
+    const near = planSectorEdit(offset, computeTrackTiming(offset, times, second.settings), second.settings, 's2', xy(100, 1))
+    expect(near).toHaveProperty('error')
+    // Exercise the opposite offset direction for S1 too.
+    for (const dy of [7.9, 8, 8.1, 13, 14]) {
+      const shifted = loop.map(p => ({ ...p, lat: p.lat - dy / 111195 }))
+      expect(computeTrackTiming(shifted, times, second.settings).gates!.s2.distanceM).toBeCloseTo(316, 1)
+      expect(computeTrackTiming(shifted, times, { s1: xy(50, 0), s2: marker }).error).toMatch(/ambiguous/)
+    }
+    for (const anchor of [{ ...marker.anchor!, headingDeg: 90 }, { ...marker.anchor!, progress: 100 / 432 }]) {
+      expect(computeTrackTiming(loop, [0, 43200], { s1: null, s2: { ...marker, anchor } }).gates).toBeNull()
+    }
+  })
+  it('restores exact saved pins on both sides of the lap seam without relaxing other matches', () => {
+    const settings = { s1: null, s2: null }
+    const first = planSectorEdit(samples, computeTrackTiming(samples, crossings), settings, 's1', 3000)
+    if ('error' in first) throw new Error(first.error)
+    const second = planSectorEdit(samples, computeTrackTiming(samples, crossings, first.settings), first.settings, 's2', 57000)
+    if ('error' in second) throw new Error(second.error)
+    const saved = JSON.parse(JSON.stringify(second.settings))
+    expect(relocateSectorTiming(samples, crossings, saved)).toEqual(second)
+    // Moving the crossing within one sample (e.g. enabling interpolation)
+    // should rebase the pin even when its new progress is not bit-identical.
+    const interpolated = relocateSectorTiming(samples, [100, 60100], saved)
+    if ('error' in interpolated) throw new Error(interpolated.error)
+    expect(interpolated.settings.s2!.anchor!.progress).toBeLessThan(saved.s2.anchor.progress)
+    expect(interpolated.settings.s2!.anchor!.headingDeg).toBe(saved.s2.anchor.headingDeg)
+    // An old progress from a different origin cannot resolve the same conflict.
+    saved.s2.anchor.progress -= 0.1
+    expect(relocateSectorTiming(samples, crossings, saved)).toEqual({ error: expect.stringMatching(/ambiguous/) })
+    delete saved.s2.anchor
+    expect(relocateSectorTiming(samples, crossings, saved)).toHaveProperty('error')
+  })
+  it('rejects two same-direction passes after the timing origin changes', () => {
+    // Two tangent loops of different sizes. The second passes near the first
+    // in the same direction, so neither old progress nor nearest error can decide.
+    const outer = circle(60000, 75000, 100).map(p => ({ ...p, lon: p.lon + point(0).lon - point(0, 100).lon }))
+    const data = sequence(circle(0), outer)
+    const pin = computeTrackTiming(samples, crossings, { s1: point(.15), s2: null }).gates!.s1
+    const settings = { s1: pin, s2: null }
+    expect(relocateSectorTiming(data, [0, 135000], settings)).toEqual({ error: expect.stringMatching(/ambiguous/) })
+    expect(relocateSectorTiming(data, [0], settings)).toHaveProperty('error')
+    const single = relocateSectorTiming(samples, crossings, settings)
+    if ('error' in single) throw new Error(single.error)
+    expect(single.settings.s2).toBeNull()
+  })
+  it('pins automatic coordinates and anchors unique edits without mutating the other marker', () => {
+    const auto = { s1: null, s2: null }
+    const model = computeTrackTiming(samples, crossings)
+    const gate = model.gates!.s1
+    const pinned = planSectorEdit(samples, model, auto, 's1', { lat: +gate.lat.toFixed(7), lon: +gate.lon.toFixed(7) })
+    if ('error' in pinned) throw new Error(pinned.error)
+    expect(pinned.settings.s1).toEqual({ lat: gate.lat, lon: gate.lon, anchor: gate.anchor })
+    const edit = planSectorEdit(samples, computeTrackTiming(samples, crossings, pinned.settings), pinned.settings, 's2', point(.75))
+    if ('error' in edit) throw new Error(edit.error)
+    expect(edit.settings.s2?.anchor?.progress).toBeCloseTo(.75)
+    expect(edit.settings.s1).toBe(pinned.settings.s1)
+    expect(pinned.settings.s2).toBeNull()
+    expect(planSectorEdit(samples, model, auto, 's2', point(.1))).toHaveProperty('error')
+  })
   it('never uses a wait at the finish as a Delta baseline, then uses the first real lap', () => {
     const waiting = Array.from({ length: 400 }, (_, i) => ({ ...samples[0], cts: i * 100, speed2D: 0, speed3D: 0 }))
     const session = [...waiting, ...samples.map(s => ({ ...s, cts: s.cts + 40000 }))]

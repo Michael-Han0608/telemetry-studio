@@ -2,7 +2,7 @@ import { spawn, type ChildProcessByStdio } from 'child_process'
 import { performance } from 'node:perf_hooks'
 import type { Readable, Writable } from 'node:stream'
 import ffmpegPathRaw from 'ffmpeg-static'
-import type { ClipInfo, CrossingAdjustments, CrossingIgnoreSet, LapExclusionSet, SectorTimingSettings, TimingLine, TelemetryData, WidgetInstance } from '../../shared/types'
+import type { ClipInfo, CrossingAdjustments, CrossingIgnoreSet, LapExclusionSet, SectorTimingSettings, TrackCorner, TimingLine, TelemetryData, WidgetInstance } from '../../shared/types'
 import type { TelemetrySampler } from '../../shared/telemetry/sampleAt'
 import { createFrameRenderer } from './frameRenderer'
 import { selectVideoEncoder, CPU_ENCODER, type VideoEncoder } from './gpuEncoder'
@@ -55,6 +55,7 @@ export interface RunExportOptions {
   /** Start/finish detection radius, meters -- see shared/types.ts's ProjectPayload.startFinishRadiusM. */
   startFinishRadiusM: number
   sectorTiming?: SectorTimingSettings
+  corners?: TrackCorner[]
   excludedLaps?: LapExclusionSet
   /** Manual per-crossing time corrections for startFinish -- see shared/types.ts's CrossingAdjustments. */
   crossingAdjustmentsMs: CrossingAdjustments
@@ -634,7 +635,7 @@ export async function runExport(options: RunExportOptions): Promise<void> {
     telemetry,
     startFinish,
     startFinishRadiusM,
-    sectorTiming,
+    sectorTiming, corners,
     excludedLaps,
     crossingAdjustmentsMs,
     ignoredCrossings,
@@ -700,7 +701,7 @@ export async function runExport(options: RunExportOptions): Promise<void> {
           telemetry: { ...telemetry!, imuArchive: undefined },
           startFinish,
           startFinishRadiusM,
-          sectorTiming,
+          sectorTiming, corners,
           excludedLaps,
           crossingAdjustmentsMs,
           ignoredCrossings,
@@ -730,7 +731,8 @@ export async function runExport(options: RunExportOptions): Promise<void> {
       undefined,
       sectorTiming,
       excludedLaps,
-      transparent
+      transparent,
+      corners
     )
     return {
       roi: renderer.roi,

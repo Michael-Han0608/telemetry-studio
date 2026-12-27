@@ -80,6 +80,19 @@ describe('drawGpsWidget live position', () => {
     style: DEFAULT_GPS_STYLE
   }
 
+  it('renders only opted-in corner labels and hides off-window labels', () => {
+    const ctx = mockCanvas()
+    ctx.fillText = vi.fn()
+    const cornerOverlay = [{ name: 'T1', center: { x: 5, y: 5 }, paths: [baseOptions.trackPoints] }]
+    drawGpsWidget(ctx, { ...baseOptions, cornerOverlay })
+    expect(ctx.fillText).not.toHaveBeenCalled()
+    const style = { ...baseOptions.style, showCorners: true }
+    drawGpsWidget(ctx, { ...baseOptions, cornerOverlay, style })
+    expect(ctx.fillText).toHaveBeenCalledWith('T1', expect.any(Number), expect.any(Number))
+    drawGpsWidget(ctx, { ...baseOptions, cornerOverlay, dotPosition: DOT_POSITION, style: { ...style, viewMode: 'window' } })
+    expect(ctx.fillText).toHaveBeenCalledTimes(1)
+  })
+
   it('draws the current-position dot by default', () => {
     const ctx = mockCanvas()
     drawGpsWidget(ctx, baseOptions)

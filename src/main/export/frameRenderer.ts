@@ -1,3 +1,4 @@
+import { projectCorners, verifiedCorners } from '../../shared/telemetry/corners'
 import { createCanvas, type Image } from '@napi-rs/canvas'
 import { drawWidget } from '../../shared/render/drawWidget'
 import { ExportSpeedDistanceGraphCache, GraphCacheBudget } from './speedDistanceGraphCache'
@@ -13,7 +14,7 @@ import { detectApexEvents, type ApexEvent } from '../../shared/telemetry/apex'
 import { detectAccelRuns, getAccelRunStateAt, type AccelRun } from '../../shared/telemetry/accelRuns'
 import { computeCurrentLapSpeedTrace, computeLapSpeedTraces } from '../../shared/telemetry/speedTrace'
 import { buildManualCalibration, buildManualCalibrationForRoll } from '../../shared/telemetry/imuCalibration'
-import type { CrossingAdjustments, CrossingIgnoreSet, LapExclusionSet, SectorTimingSettings, TimingLine, WidgetInstance } from '../../shared/types'
+import type { CrossingAdjustments, CrossingIgnoreSet, LapExclusionSet, SectorTimingSettings, TrackCorner, TimingLine, WidgetInstance } from '../../shared/types'
 import { speedSmoothingMsFor } from '../../shared/widgets/helpers'
 import { registerExportFonts } from './registerFonts'
 import { loadHeaderImageFromDataUrl } from './loadHeaderImage'
@@ -47,7 +48,8 @@ export async function createFrameRenderer(
   excludedLaps?: LapExclusionSet,
   /** Transparent MOV: clip each widget to its preview canvas and return straight RGBA.
    *  The default combined-video path returns premultiplied RGBA for FFmpeg overlay. */
-  transparentHud = false
+  transparentHud = false,
+  corners: TrackCorner[] = []
 ): Promise<{ roi: OverlayRoi; renderFrame: (sampleCts: number, elapsedMs: number) => Buffer }> {
   registerExportFonts(assetDirectories?.fonts)
 
@@ -75,6 +77,7 @@ export async function createFrameRenderer(
   const crossings = detected?.crossings ?? null
   const excludedNumbers = detected?.excludedLapNumbers
   const timing = crossings ? computeTrackTiming(sampler.samples, crossings, sectorTiming, excludedNumbers) : null
+  const cornerOverlay = projectCorners(sampler.samples, verifiedCorners(timing, startFinish, corners))
   // Full per-lap trace list, precomputed once -- must still be filtered to laps completed BY each
   // frame's own sampleCts before drawing (below), or every frame (even ones during lap 1) would show
   // every lap in the whole session at once, same discipline as lapState/sectorState/deltaState.
@@ -283,6 +286,7 @@ export async function createFrameRenderer(
             sectorState,
             deltaState,
             ghostPosition,
+            cornerOverlay,
             apexPositions: apexPositionsByWidgetId.get(widget.id),
             sessionSummaryData,
             trimStartMs,

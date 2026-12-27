@@ -1,4 +1,5 @@
-import { app, shell, BrowserWindow } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, dialog } from 'electron'
+import { openTrackDatabase } from './project/trackDatabase'
 import { join } from 'path'
 import { appendFileSync } from 'fs'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
@@ -36,6 +37,9 @@ app.on('child-process-gone', (_event, details) => {
   logCrash(`Child process gone: type=${details.type} reason=${details.reason} exitCode=${details.exitCode} name=${details.name ?? ''}`)
 })
 
+let uiChinese = false
+ipcMain.on('ui:language', (_event, lang) => { uiChinese = lang === 'zh-CN' })
+
 function createWindow(): void {
   const mainWindow = new BrowserWindow({
     width: 1440,
@@ -47,6 +51,16 @@ function createWindow(): void {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false
     }
+  })
+
+  mainWindow.webContents.on('will-prevent-unload', event => {
+    const zh = uiChinese
+    const choice = dialog.showMessageBoxSync(mainWindow, {
+      type: 'warning', message: zh ? '工程有未保存的更改，是否放弃并关闭？' : 'Discard unsaved project changes and close?',
+      buttons: zh ? ['取消', '放弃更改'] : ['Cancel', 'Discard changes'], defaultId: 0, cancelId: 0
+    })
+    // Electron cancels the renderer's veto only on explicit discard.
+    if (choice === 1) event.preventDefault()
   })
 
   mainWindow.on('ready-to-show', () => {
@@ -71,6 +85,23 @@ app.whenReady().then(() => {
   app.on('browser-window-created', (_, window) => {
     optimizer.watchWindowShortcuts(window)
   })
+
+  let library: ReturnType<typeof openTrackDatabase> | undefined
+  const tracks = () => library ??= openTrackDatabase(join(app.getPath('userData'), 'tracks.sqlite'))
+  ipcMain.on('tracks:read', event => {
+    try { event.returnValue = { raw: tracks().read() } } catch { event.returnValue = null }
+  })
+  ipcMain.on('tracks:replace', (event, previous, next) => {
+    try {
+      const written = typeof next === 'string' && (previous === null || typeof previous === 'string') &&
+        tracks().replace(previous, next)
+      event.returnValue = written
+      if (written) for (const win of BrowserWindow.getAllWindows()) {
+        if (win.webContents !== event.sender) win.webContents.send('tracks:changed')
+      }
+    } catch { event.returnValue = false }
+  })
+  app.once('will-quit', () => library?.close())
 
   registerVideoProtocolHandler()
   registerIpcHandlers()
