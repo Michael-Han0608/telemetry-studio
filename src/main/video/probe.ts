@@ -33,6 +33,11 @@ function parseFrameRate(rate: string | undefined): number {
   return num / den
 }
 
+export function sameVideoFormat(a: VideoMeta, b: VideoMeta): boolean {
+  return a.durationMs === b.durationMs && a.fps === b.fps && a.width === b.width && a.height === b.height &&
+    a.codec === b.codec && a.pixFmt === b.pixFmt && a.hasAudio === b.hasAudio
+}
+
 export async function probeVideo(filePath: string): Promise<VideoMeta & { hasGpmf?: boolean }> {
   const { stdout } = await execFileAsync(ffprobePath, [
     '-v',

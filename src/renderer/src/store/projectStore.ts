@@ -5,6 +5,7 @@ import { FORMULA1_FONT_ID } from '@shared/render/fonts'
 import { crossingReferences, detectLapTiming, DEFAULT_THRESHOLD_METERS, remapCrossingEdits, sameTimingLine } from '@shared/telemetry/laps'
 
 interface ProjectState {
+  reference?: import('@shared/project/reference').ReferenceLink
   imported: ImportResult | null
   /** Monotonic identity for a full project/import replacement. Unlike the imported object itself,
    *  this deliberately does not change when "+ Add Clip" extends the current project. */
@@ -114,6 +115,7 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
     set((state) => ({
       imported,
       projectGeneration: state.projectGeneration + 1,
+      reference: undefined,
       currentTimeMs: 0,
       isPlaying: false,
       startFinish: null,

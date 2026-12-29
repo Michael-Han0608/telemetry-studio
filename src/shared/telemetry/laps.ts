@@ -144,6 +144,8 @@ interface CrossingTime {
   crossingCts: number
 }
 
+export const MAX_CROSSING_FIX_GAP_MS = 500
+
 /** Resolve a forward zero of the signed distance to the timing line. Limit
  * interpolation to adjacent reliable fixes near this visit. Keep the original
  * sample identity for edits even if the line normal changes on append. */
@@ -153,7 +155,7 @@ function crossingTime(samples: TelemetrySample[], pass: LinePass, side: (p: LatL
   for (let i = pass.index - 1; i <= pass.index; i++) {
     const a = samples[i], b = samples[i + 1]
     const x = side(a), y = side(b)
-    if (x > 0 || y < 0 || y <= x || b.cts - a.cts > 500) continue
+    if (x > 0 || y < 0 || y <= x || b.cts - a.cts > MAX_CROSSING_FIX_GAP_MS) continue
     // Reject a noisy jump or a glancing contact without credible forward motion.
     const projected = (y - x) * 111195
     const expected = (a.speed2D + b.speed2D) * (b.cts - a.cts) / 2000

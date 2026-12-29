@@ -1,4 +1,7 @@
-import { ipcMain, dialog, BrowserWindow, app, type OpenDialogOptions } from 'electron'
+import { ipcMain, dialog, BrowserWindow, app, type MessageBoxOptions, type OpenDialogOptions } from 'electron'
+import type { ResultRemoval } from '../../shared/project/bestHistory'
+import type { referenceStore } from '../project/referenceStore'
+import { referenceTarget, type ReferenceRequest, type ReferenceResult, type ReferenceTarget } from '../../shared/project/reference'
 import { basename } from 'path'
 import { isDeepStrictEqual } from 'node:util'
 import { Worker } from 'node:worker_threads'
@@ -18,6 +21,7 @@ import { defaultChangelogPath, readChangelog } from '../app/changelog'
 import { checkForUpdate } from '../app/updateCheck'
 import { SUPPORTS_IN_APP_UPDATE, startUpdate, quitAndInstallUpdate } from '../app/updater'
 import { listSystemFonts } from '../app/systemFonts'
+import { throwIfExportCancelled } from '../export/exportCancellation'
 import { runExport, ExportCancelledError, InsufficientDiskSpaceError } from '../export/runExport'
 import { createTelemetrySampler } from '../../shared/telemetry/sampleAt'
 import { findDeliveryPreset, resolvePresetDimensions } from '../../shared/export/deliveryPresets'
@@ -59,7 +63,25 @@ async function analyzeMotion(input: unknown, modeInput: unknown): Promise<Motion
   })
 }
 
-export function registerIpcHandlers(): void {
+export function registerIpcHandlers(recordBests: (path: string, payload: ProjectPayload,
+  confirmRemoval: (summary: ResultRemoval) => Promise<boolean>) => Promise<boolean | 'media'>,
+  references?: ReturnType<typeof referenceStore>): void {
+  ipcMain.handle('reference:unchanged', (_event, source: string, project: string, stamp: string) =>
+    references?.unchanged(source, project, stamp) ?? false)
+  ipcMain.handle('reference:load', async (_event, target: ReferenceTarget, request: ReferenceRequest): Promise<ReferenceResult> => {
+    if (!references) return { kind: 'unavailable' }
+    let picked: string | undefined
+    if (request.locate) {
+      const result = await dialog.showOpenDialog({ properties: ['openFile'], filters: PROJECT_FILTERS })
+      if (result.canceled || !result.filePaths.length) return { kind: 'cancelled' }
+      picked = result.filePaths[0]
+    }
+    try {
+      const loaded = await references.load(target, request, picked)
+      if (picked && loaded.kind === 'ok') await addRecentProject(defaultRecentProjectsFilePath(), picked)
+      return loaded
+    } catch { return { kind: 'unavailable' } }
+  })
   ipcMain.on('ui:language', (_event, lang) => {
     chinese = lang === 'zh-CN'
     PROJECT_FILTERS[0].name = chinese ? 'Telemetry Studio 工程' : 'Telemetry Studio Project'
@@ -193,6 +215,37 @@ export function registerIpcHandlers(): void {
 
     if (result.canceled || !result.filePath) return null
     await saveProjectToFile(result.filePath, payload)
+    let warning: string | undefined
+    try {
+      let cancelled = false
+      const recorded = await recordBests(result.filePath, payload, async ({ results, notes, chapterNotes }) => {
+        const chapters = chapterNotes ? (chinese ? `其中 ${chapterNotes} 条来自单独保存的章节。`
+          : `This includes ${chapterNotes} ${chapterNotes === 1 ? 'note' : 'notes'} from separately saved chapters. `) : ''
+        const options: MessageBoxOptions = {
+          type: 'warning', defaultId: 0, cancelId: 0,
+          message: chinese ? `工程已保存。要移除 ${results} 条本机成绩并删除 ${notes} 条备注吗？`
+            : `Project saved. Remove ${results} local ${results === 1 ? 'result' : 'results'} and delete ${notes} ${notes === 1 ? 'note' : 'notes'}?`,
+          detail: chapters + (chinese
+            ? '恢复圈次或重新保存工程都不会自动恢复备注。取消将保留原有成绩和备注，工程文件已保存。'
+            : 'Restoring laps or saving again will not recover deleted notes. Cancel to keep the existing results and notes. The project file is already saved.'),
+          buttons: chinese ? ['取消，保留成绩和备注', '移除成绩并删除备注'] : ['Cancel and keep results and notes', 'Remove results and delete notes']
+        }
+        const choice = await (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options))
+        cancelled = choice.response !== 1
+        return !cancelled
+      })
+      if (recorded === 'media') warning = chinese
+        ? '工程已保存。视频内容与历史记录不符或暂时无法读取，已保留原成绩和驾驶日期。请恢复原视频后重试。若是另一段录像，请使用独立的视频路径和工程文件。'
+        : 'Project saved. The video has changed or could not be read. Previous results and driving dates were kept. Restore the original video and retry. For a different recording, use separate video and project paths.'
+      else if (!recorded && !cancelled) warning = chinese
+        ? '工程已保存，本次未更新成绩。可能有其他保存或编辑、录像章节重叠、日期冲突或无法确认相同布局。请在“多场次成绩”中核对最新记录，再保存完整录像工程。'
+        : 'Project saved. Results were not updated. Another save or edit may have taken priority, or the recording may have overlapping chapters, conflicting dates or an unverified layout. Check Session history before saving the complete recording again.'
+    } catch {
+      warning = chinese
+        ? '工程已保存，但历史最快圈未更新。请检查赛道库和存储空间，确认成绩后重新保存。'
+        : 'Project saved, but personal bests were not updated. Check the track library and storage, then save again.'
+    }
+    if (warning) await dialog.showMessageBox({ type: 'warning', message: warning })
     await addRecentProject(defaultRecentProjectsFilePath(), result.filePath)
     return result.filePath
   })
@@ -243,27 +296,35 @@ export function registerIpcHandlers(): void {
       ? { filters: [{ name: 'Transparent MOV', extensions: ['mov'] }], defaultPath: 'overlay.mov' }
       : { filters: [{ name: 'MP4 Video', extensions: ['mp4'] }], defaultPath: 'export.mp4' }
     const win = BrowserWindow.getFocusedWindow()
-    const result = win
-      ? await dialog.showSaveDialog(win, saveOptions)
-      : await dialog.showSaveDialog(saveOptions)
-
-    if (result.canceled || !result.filePath) return null
-
-    const { clips } = payload.imported
-    const referenceVideo = clips[0].video
-    const sampler = createTelemetrySampler(payload.imported.telemetry)
-
-    // No preset (or an unrecognized id) -- the default "source quality" export, byte-for-byte
-    // the same settings this app has always used: native resolution, quality-based (CRF) encode.
-    const preset = !transparent && deliveryPresetId ? findDeliveryPreset(deliveryPresetId) : null
-    const { width, height } = preset
-      ? resolvePresetDimensions(preset, referenceVideo.width, referenceVideo.height)
-      : { width: referenceVideo.width, height: referenceVideo.height }
-
+    if (currentExportController) throw new Error('An export is already in progress.')
     const controller = new AbortController()
     currentExportController = controller
-
     try {
+      const result = win
+        ? await dialog.showSaveDialog(win, saveOptions)
+        : await dialog.showSaveDialog(saveOptions)
+
+      throwIfExportCancelled(controller.signal)
+      if (result.canceled || !result.filePath) return null
+
+      // Export captures a fresh, verified source after the file dialog. Never trust a
+      // renderer curve, silently substitute the session best or send external GPS to a frame worker.
+      const link = payload.reference
+      const loaded = link && await references?.load(referenceTarget(payload), { ...link, link }).catch(() => null)
+      throwIfExportCancelled(controller.signal)
+      const reference = loaded?.kind === 'ok' ? loaded.active : undefined
+      if (link && !reference) throw new Error('Historical reference unavailable. Recheck it or switch to the session reference before exporting.')
+      const { clips } = payload.imported
+      const referenceVideo = clips[0].video
+      const sampler = createTelemetrySampler(payload.imported.telemetry)
+
+      // No preset (or an unrecognized id) -- the default "source quality" export, byte-for-byte
+      // the same settings this app has always used: native resolution, quality-based (CRF) encode.
+      const preset = !transparent && deliveryPresetId ? findDeliveryPreset(deliveryPresetId) : null
+      const { width, height } = preset
+        ? resolvePresetDimensions(preset, referenceVideo.width, referenceVideo.height)
+        : { width: referenceVideo.width, height: referenceVideo.height }
+
       await runExport({
         clips,
         outputPath: result.filePath,
@@ -272,6 +333,7 @@ export function registerIpcHandlers(): void {
         telemetry: payload.imported.telemetry,
         startFinish: payload.startFinish,
         sectorTiming: payload.sectorTiming,
+        reference,
         corners: payload.corners,
         excludedLaps: payload.excludedLaps,
         startFinishRadiusM: payload.startFinishRadiusM,
@@ -298,6 +360,7 @@ export function registerIpcHandlers(): void {
         },
         signal: controller.signal
       })
+      return result.filePath
     } catch (err) {
       if (err instanceof ExportCancelledError) {
         // runExport owns its temporary file and only publishes after success. Leave any
@@ -323,8 +386,6 @@ export function registerIpcHandlers(): void {
     } finally {
       currentExportController = null
     }
-
-    return result.filePath
   })
 
   ipcMain.handle('export:cancel', async (): Promise<void> => {

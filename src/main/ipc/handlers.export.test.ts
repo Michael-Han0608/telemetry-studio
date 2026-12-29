@@ -9,7 +9,8 @@ import { createGpsTrackWidget, createSectorTimerWidget } from '../../shared/widg
 import { ExportCancelledError } from '../export/exportCancellation'
 import type { RunExportOptions } from '../export/runExport'
 
-const mocks = vi.hoisted(() => ({ handle: vi.fn(), save: vi.fn(), run: vi.fn(), send: vi.fn(), analyze: vi.fn() }))
+const mocks = vi.hoisted(() => ({ handle: vi.fn(), save: vi.fn(), run: vi.fn(), send: vi.fn(), analyze: vi.fn(),
+  persist: vi.fn(), record: vi.fn(), warning: vi.fn() }))
 vi.mock('node:worker_threads', () => ({
   Worker: class extends EventEmitter {
     constructor(_path: string, options: {workerData: unknown}) {
@@ -22,14 +23,14 @@ vi.mock('node:worker_threads', () => ({
   }
 }))
 vi.mock('electron', () => ({
-  ipcMain: { handle: mocks.handle, on: vi.fn() }, dialog: { showSaveDialog: mocks.save },
+  ipcMain: { handle: mocks.handle, on: vi.fn() }, dialog: { showSaveDialog: mocks.save, showMessageBox: mocks.warning },
   BrowserWindow: { getFocusedWindow: () => null }, app: {}
 }))
 vi.mock('../video/previewProxy', () => ({ ensurePreviewProxy: vi.fn() }))
 vi.mock('../telemetry/motionWorker?modulePath', () => ({ default: 'motionWorker.js' }))
 vi.mock('../video/clipImport', () => ({ probeAndParseClip: vi.fn(), buildImportResult: vi.fn(), sliceClipTelemetry: vi.fn() }))
 vi.mock('../video/goproClipOrder', () => ({ orderAndValidateGoProClipPaths: vi.fn() }))
-vi.mock('../project/persistence', () => ({ loadProjectFromFile: vi.fn(), saveProjectToFile: vi.fn() }))
+vi.mock('../project/persistence', () => ({ loadProjectFromFile: vi.fn(), saveProjectToFile: mocks.persist }))
 vi.mock('../project/layoutPresets', () => ({ listLayoutPresets: vi.fn(), saveLayoutPreset: vi.fn(), deleteLayoutPreset: vi.fn(), defaultLayoutPresetsFilePath: vi.fn() }))
 vi.mock('../project/autosave', () => ({ autosaveProjectPath: vi.fn(), hasAutosave: vi.fn(), clearAutosave: vi.fn() }))
 vi.mock('../project/recentProjects', () => ({ listRecentProjects: vi.fn(), addRecentProject: vi.fn(), removeRecentProject: vi.fn(), defaultRecentProjectsFilePath: vi.fn() }))
@@ -68,8 +69,65 @@ const event = { sender: { send: mocks.send } } as unknown as IpcMainInvokeEvent
 beforeEach(() => {
   vi.resetAllMocks()
   mocks.save.mockResolvedValue({ canceled: false, filePath: 'overlay.mov' })
+  mocks.record.mockResolvedValue(true)
   mocks.run.mockResolvedValue(undefined)
-  registerIpcHandlers()
+  registerIpcHandlers(mocks.record)
+})
+
+describe('manual saves and personal bests', () => {
+  it('updates only after the chosen project has been saved successfully', async () => {
+    const p = payload()
+    await handler('autosave:save')(event, p)
+    mocks.save.mockResolvedValueOnce({ canceled: true })
+    await handler('project:save')(event, p)
+    mocks.persist.mockRejectedValueOnce(new Error('disk full'))
+    await expect(handler('project:save')(event, p)).rejects.toThrow('disk full')
+    expect(mocks.record).not.toHaveBeenCalled()
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: 'track.gpo' })
+    await handler('project:save')(event, p)
+    expect(mocks.record).toHaveBeenCalledExactlyOnceWith('track.gpo', p, expect.any(Function))
+    expect(mocks.record.mock.invocationCallOrder[0]).toBeGreaterThan(mocks.persist.mock.invocationCallOrder.at(-1)!)
+    expect(mocks.warning).not.toHaveBeenCalled()
+  })
+
+  it.each([0, 1])('defaults to keeping notes and distinguishes cancellation from a stale confirmation (response %i)', async response => {
+    mocks.warning.mockResolvedValueOnce({ response })
+    mocks.record.mockImplementationOnce(async (_path, _payload, confirm) => {
+      expect(await confirm({ results: 2, notes: 3, chapterNotes: 2 })).toBe(response === 1)
+      return false
+    })
+    await expect(handler('project:save')(event, payload())).resolves.toBe('overlay.mov')
+    expect(mocks.warning.mock.calls[0][0]).toMatchObject({ defaultId: 0, cancelId: 0,
+      message: expect.stringContaining('Remove 2 local results and delete 3 notes'),
+      detail: expect.stringMatching(/2 notes from separately saved chapters.*will not recover deleted notes/),
+      buttons: ['Cancel and keep results and notes', 'Remove results and delete notes'] })
+    expect(mocks.warning).toHaveBeenCalledTimes(response === 0 ? 1 : 2)
+    if (response === 1) expect(mocks.warning.mock.calls[1][0].message).toContain('Another save or edit')
+  })
+
+  it('warns about a superseded or ambiguous result while keeping the successful save', async () => {
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: 'saved.gpo' })
+    mocks.record.mockResolvedValueOnce(false)
+    await expect(handler('project:save')(event, payload())).resolves.toBe('saved.gpo')
+    expect(mocks.warning).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      type: 'warning', message: expect.stringMatching(/Another save or edit.*overlapping chapters.*conflicting dates.*Session history/)
+    }))
+  })
+
+  it('identifies changed or unreadable media separately from an unsuccessful project save', async () => {
+    mocks.record.mockResolvedValueOnce('media')
+    await expect(handler('project:save')(event, payload())).resolves.toBe('overlay.mov')
+    expect(mocks.warning).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      type: 'warning', message: expect.stringMatching(/video has changed or could not be read.*driving dates were kept/)
+    }))
+  })
+
+  it('reports a history failure without marking the successful project save as failed', async () => {
+    mocks.save.mockResolvedValueOnce({ canceled: false, filePath: 'track.gpo' })
+    mocks.record.mockRejectedValueOnce(new Error('library changed'))
+    await expect(handler('project:save')(event, payload())).resolves.toBe('track.gpo')
+    expect(mocks.warning).toHaveBeenCalledWith(expect.objectContaining({ type: 'warning' }))
+  })
 })
 
 describe('motion on chapter append', () => {
@@ -116,6 +174,61 @@ describe('motion on chapter append', () => {
 })
 
 describe('export request IPC boundary', () => {
+  it.each(['success', 'failure'])('cancels during reference verification before rendering, including late %s', async late => {
+    const project = payload()
+    const key = 'b'.repeat(64)
+    project.reference = { source: key, project: key, layout: key, sourceGps: key, targetGps: key,
+      lapNumber: 1, startMs: 200, timeMs: 300 }
+    let finish!: () => void
+    const load = vi.fn(() => new Promise<any>((resolve, reject) => {
+      finish = () => late === 'success' ? resolve({ kind: 'ok', active: { eligible: [1] } }) : reject(new Error('changed'))
+    }))
+    mocks.handle.mockClear()
+    registerIpcHandlers(mocks.record, { load, remember: vi.fn(), unchanged: vi.fn() })
+    const active = handler('export:start')(event, project)
+    await vi.waitFor(() => expect(load).toHaveBeenCalledOnce(), { interval: 1 })
+    await expect(handler('export:start')(event, payload())).rejects.toThrow('already in progress')
+    expect(mocks.save).toHaveBeenCalledOnce()
+    await handler('export:cancel')()
+    finish()
+    await expect(active).resolves.toBeNull()
+    expect(mocks.send).toHaveBeenCalledExactlyOnceWith('export:cancelled')
+    expect(mocks.run).not.toHaveBeenCalled()
+    await expect(handler('export:start')(event, payload())).resolves.toBe('overlay.mov')
+    expect(mocks.run.mock.calls[0][0].signal.aborted).toBe(false)
+  })
+
+  it('cancels while the file dialog is pending and releases the controller after dialog errors', async () => {
+    const pending = handler('export:start')(event, payload())
+    await handler('export:cancel')()
+    await expect(pending).resolves.toBeNull()
+    expect(mocks.run).not.toHaveBeenCalled()
+    expect(mocks.send).toHaveBeenCalledExactlyOnceWith('export:cancelled')
+    mocks.save.mockRejectedValueOnce(new Error('dialog failed'))
+    await expect(handler('export:start')(event, payload())).rejects.toThrow('dialog failed')
+    await expect(handler('export:start')(event, payload())).resolves.toBe('overlay.mov')
+  })
+
+  it('revalidates the historical lap after the dialog and blocks stale exports without falling back', async () => {
+    const project = payload()
+    const hash = 'a'.repeat(64)
+    const link = { source: hash, project: hash, layout: hash, sourceGps: hash, targetGps: hash,
+      lapNumber: 3, startMs: 70000, timeMs: 54000 }
+    project.reference = link
+    const active = { timing: { lapNumber: 3 }, eligible: [1, 2] }
+    const load = vi.fn().mockResolvedValueOnce({ kind: 'ok', active })
+      .mockResolvedValueOnce({ kind: 'deleted' }).mockRejectedValueOnce(new Error('missing file'))
+    mocks.handle.mockClear()
+    registerIpcHandlers(mocks.record, { load, remember: vi.fn(), unchanged: vi.fn() })
+    const start = () => handler('export:start')(event, project, 'youtube-1080p')
+    await start()
+    expect(load.mock.invocationCallOrder[0]).toBeGreaterThan(mocks.save.mock.invocationCallOrder[0])
+    expect(load).toHaveBeenCalledWith(expect.objectContaining({ gps: 'GPS5' }), { ...link, link })
+    expect(mocks.run.mock.calls[0][0].reference).toEqual(active)
+    for (let i = 0; i < 2; i++) await expect(start()).rejects.toThrow('Historical reference unavailable')
+    expect(mocks.run).toHaveBeenCalledTimes(1)
+  })
+
   it.each(['qtrle', 'prores4444'].flatMap(format => [1, 2, 3, 4].map(renderWorkers => ({ format, renderWorkers }))))(
     'keeps source size and selected transforms for $format with $renderWorkers workers', async ({ format, renderWorkers }) => {
       const project = payload()

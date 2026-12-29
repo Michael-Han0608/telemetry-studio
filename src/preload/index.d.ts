@@ -1,4 +1,6 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
+import type { ReferenceRequest, ReferenceResult, ReferenceTarget } from '../shared/project/reference'
+import type { BestEdit, BestHistory, BestRecord } from '../shared/project/bestHistory'
 import type { ClipInfo, ImuArchive, MotionMode, MotionSolution, TelemetryData, OverlayExportRequest } from '../shared/export/overlayExport'
 import type { VboLog, ImportResult, ProjectPayload, ImportProgress, VideoMeta, WidgetInstance, WidgetLayoutPreset, RecentProject, UpdateCheckResult } from '../shared/types'
 
@@ -8,6 +10,11 @@ interface ExportProgress {
 }
 
 interface Api {
+  loadReference: (target: ReferenceTarget, request: ReferenceRequest) => Promise<ReferenceResult>
+  referenceUnchanged: (source: string, project: string, stamp: string) => Promise<boolean>
+  readBests: (clips: ClipInfo[], raw: string | null, name?: string) => BestHistory | null
+  editBest: (previous: BestRecord, change: BestEdit) => boolean
+  onBestsChanged: (callback: (annotationsOnly: boolean) => void) => () => void
   readTrackLibrary: () => { raw: string | null } | null
   replaceTrackLibrary: (previous: string | null, next: string) => boolean
   onTracksChanged: (callback: () => void) => () => void

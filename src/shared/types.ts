@@ -336,6 +336,7 @@ export type WidgetInstance =
   | AccelTimerWidgetInstance
 
 export interface ProjectPayload {
+  reference?: import('./project/reference').ReferenceLink
   imported: ImportResult
   widgets: WidgetInstance[]
   /** One start/finish line shared by every widget that needs lap/sector detection (timer in laps

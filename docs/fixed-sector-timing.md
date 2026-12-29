@@ -26,10 +26,30 @@ stops at missing GPS or an unmappable route instead of inventing progress. Parti
 can show S1/S2 without a future finish crossing. No usable circuit means no splits or delta;
 the ordinary lap clock can still follow actual detected crossings.
 
-The reference for a displayed lap is the fastest eligible lap completed before its start.
+By default, each displayed lap uses the fastest eligible lap completed before its start.
 It remains fixed for that lap. The broadcast card freezes cumulative delta at each checkpoint;
 live Delta compares the current position. They agree at the checkpoint, then can diverge as
 live Delta advances. Predicted Lap is reference total plus live delta, not a guaranteed finish.
+
+## Using a lap from another project
+
+Manually save a valid session against a saved track. In a different recording, open
+**Widgets → Sectors & Delta → Reference lap**. Choose the source session, click **Load valid
+laps** and check the lap number, times and splits before clicking **Use this reference lap**.
+The list marks the fastest other session and, when the dates allow, the previous session.
+Save this project to keep the choice. **Use session best** restores the default mode.
+
+Both GPS traces must uniquely match the same layout, direction and timing line, including
+radius and interpolation. Each eligible historical lap is projected in travel order onto the
+current distance axis. Splits are recalculated at the current gates. Live delta, prediction
+and broadcast checkpoints use this lap even on the first eligible complete lap. The classic
+sector table and personal bests still use local session results.
+
+Keep the original project, its sibling telemetry cache and videos available. **Locate project…**
+can reconnect a source missing from recent projects. After moving it, open and save the
+source again and reselect the lap. The link contains no external path or GPS trace. A missing,
+changed or excluded reference pauses comparison and blocks export until verified or cleared.
+Export verifies the choice again and renders with that snapshot for the whole job.
 
 ## Excluding or restoring a lap result
 

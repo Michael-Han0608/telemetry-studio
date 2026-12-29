@@ -49,7 +49,8 @@ export async function createFrameRenderer(
   /** Transparent MOV: clip each widget to its preview canvas and return straight RGBA.
    *  The default combined-video path returns premultiplied RGBA for FFmpeg overlay. */
   transparentHud = false,
-  corners: TrackCorner[] = []
+  corners: TrackCorner[] = [],
+  reference?: import('../../shared/project/reference').AlignedReference
 ): Promise<{ roi: OverlayRoi; renderFrame: (sampleCts: number, elapsedMs: number) => Buffer }> {
   registerExportFonts(assetDirectories?.fonts)
 
@@ -76,7 +77,7 @@ export async function createFrameRenderer(
     : null
   const crossings = detected?.crossings ?? null
   const excludedNumbers = detected?.excludedLapNumbers
-  const timing = crossings ? computeTrackTiming(sampler.samples, crossings, sectorTiming, excludedNumbers) : null
+  const timing = crossings ? computeTrackTiming(sampler.samples, crossings, sectorTiming, excludedNumbers, reference) : null
   const cornerOverlay = projectCorners(sampler.samples, verifiedCorners(timing, startFinish, corners))
   // Full per-lap trace list, precomputed once -- must still be filtered to laps completed BY each
   // frame's own sampleCts before drawing (below), or every frame (even ones during lap 1) would show
@@ -222,7 +223,7 @@ export async function createFrameRenderer(
           timing ? getTrackDeltaStateAt(timing, sampleCts) : null
         // GPS Track's optional "ghost" marker -- shared across every gpsTrack widget instance, same as
         // deltaState itself, resolved once per frame.
-        const ghostPosition = deltaState?.ghostCts != null ? sampler.positionAt(deltaState.ghostCts) : null
+        const ghostPosition = deltaState?.ghostPosition ?? (deltaState?.ghostCts != null ? sampler.positionAt(deltaState.ghostCts) : null)
         const currentLapSpeedTrace = hasLiveTrace && crossings ? computeCurrentLapSpeedTrace(sampler.samples, crossings, sampleCts, excludedNumbers) : null
         const lapSpeedTraces = hasGraph && crossings ? allLapSpeedTraces.filter((t) => crossings[t.lapNumber] <= sampleCts) : []
 

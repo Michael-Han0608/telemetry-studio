@@ -4,6 +4,7 @@ import { join } from 'path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as fs from 'fs/promises'
 import { clearAutosave } from './autosave'
+import { probeVideo } from '../video/probe'
 import { loadWithRecovery, loadProjectFromFile, saveProjectToFile } from './persistence'
 import { createWidget } from '../../shared/widgets/defaults'
 import { FORMULA1_FONT_ID } from '../../shared/render/fonts'
@@ -13,6 +14,10 @@ import { detectLapTiming } from '../../shared/telemetry/laps'
 import { stitchClipTelemetry } from '../../shared/telemetry/stitchClips'
 import type { ClipInfo, ImportResult, ProjectPayload, TelemetrySample, VideoMeta } from '../../shared/types'
 
+vi.mock('../video/probe', async importOriginal => ({
+  ...await importOriginal<typeof import('../video/probe')>(),
+  probeVideo: vi.fn(async () => { throw new Error('No camera metadata') })
+}))
 vi.mock('fs/promises', async (load) => {
   const real = await load<typeof import('fs/promises')>()
   return { ...real, rename: vi.fn(real.rename), writeFile: vi.fn(real.writeFile) }
@@ -86,6 +91,29 @@ function continuousGpsTrack(startCts: number, count: number, startNorthM = 0, st
 
 describe('project persistence', () => {
   const dirs: string[] = []
+
+  it('recovers verified camera UTC in memory, tolerating unreadable or replaced clips and preserving known times', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gpo-recording-'))
+    dirs.push(dir)
+    const p = makePayload(dir, 4)
+    const videos = p.imported.clips.map(c => c.video)
+    const utc = Date.UTC(2025, 4, 1)
+    videos[3].recordedUtcMs = utc + 60000
+    const file = join(dir, 'old.gpo')
+    await saveProjectToFile(file, p)
+    const raw = readFileSync(file, 'utf8')
+    vi.mocked(probeVideo).mockClear()
+      .mockResolvedValueOnce({ ...videos[0], recordedUtcMs: utc })
+      .mockResolvedValueOnce({ ...videos[1], recordedUtcMs: utc + 20000, durationMs: 20100 })
+      .mockRejectedValueOnce(new Error('probe failed'))
+    const loaded = await loadProjectFromFile(file)
+    expect(loaded.imported.clips.map(c => c.video.recordedUtcMs)).toEqual([utc, undefined, undefined, utc + 60000])
+    expect(probeVideo).toHaveBeenCalledTimes(3)
+    expect(readFileSync(file, 'utf8')).toEqual(raw)
+    const saved = join(dir, 'enriched.gpo')
+    await saveProjectToFile(saved, loaded)
+    expect(JSON.parse(readFileSync(saved, 'utf8')).clips[0].video.recordedUtcMs).toBe(utc)
+  })
 
   it('reopens the camera, VBO and sync settings without access to the original log file', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'gpo-external-'))

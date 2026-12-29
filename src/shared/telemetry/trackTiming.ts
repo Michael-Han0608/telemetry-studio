@@ -2,7 +2,8 @@ import type { LatLon, SectorMarker, SectorTimingSettings, TelemetrySample } from
 import type { DeltaState, LapDistanceCurve } from './deltaTime'
 import { canConnectGpsSamples, distanceMeters, GPS_MOTION_LIMITS, isGpsRangeContinuous } from './gpsContinuity'
 import { crossingHeadingAt, nearestLatLon } from './laps'
-import { findBracketIndex } from './interpolate'
+import { findBracketIndex, projectCoordinates } from './interpolate'
+import type { AlignedReference } from '../project/reference'
 import { getSectorStateAt, type SectorBoundary, type SectorState } from './sectors'
 
 export const DEFAULT_SECTOR_TIMING: SectorTimingSettings = { s1: null, s2: null }
@@ -45,6 +46,9 @@ export interface TrackTimingModel {
   laps: TimingLap[]
   boundaries: SectorBoundary[]
   curves: LapDistanceCurve[]
+  /** undefined follows session pace, null suspends comparison until the saved choice is verified. */
+  reference?: AlignedReference | null
+  projectGhost?: ReturnType<typeof projectCoordinates>
 }
 
 function positionAt(samples: TelemetrySample[], time: number): TelemetrySample | null {
@@ -296,7 +300,7 @@ function arrival(times: number[], distances: number[], target: number): number |
   return times[lo - 1] + (times[lo] - times[lo - 1]) * (target - a) / (b - a)
 }
 
-function mapLap(samples: TelemetrySample[], lapNumber: number, start: number, end: number,
+export function mapLap(samples: TelemetrySample[], lapNumber: number, start: number, end: number,
   completed: boolean, route: Route, gates: { s1: TimingGate; s2: TimingGate }): TimingLap {
   const points = lapSamples(samples, start, end)
   const lap: TimingLap = { lapNumber, start, end, completed, validUntil: end, reason: null,
@@ -328,11 +332,14 @@ function mapLap(samples: TelemetrySample[], lapNumber: number, start: number, en
 
 /** A single project-wide position axis, fixed gates and eligible reference laps for BOTH widgets.
  * Geometry comes from the first continuous, moving, closed circuit and stays fixed when a faster
- * lap appears. Only elapsed times use a fastest lap completed before the displayed lap starts.
+ * lap appears. With no external selection, comparisons use the fastest completed prior lap.
  */
 export function computeTrackTiming(samples: TelemetrySample[], crossings: number[], settings = DEFAULT_SECTOR_TIMING,
-  excluded?: ReadonlySet<number>): TrackTimingModel {
-  return buildTiming(samples, crossings, settings, excluded, false)
+  excluded?: ReadonlySet<number>, reference?: AlignedReference | null): TrackTimingModel {
+  const model = buildTiming(samples, crossings, settings, excluded, false)
+  if (reference !== undefined) model.reference = reference
+  if (reference && model.geometry) model.projectGhost = projectCoordinates(samples)
+  return model
 }
 
 /** Rebase fixed pins only. A unique direction-compatible projection and
@@ -478,6 +485,12 @@ export function planSectorEdit(samples: TelemetrySample[], model: TrackTimingMod
 }
 
 export function getTrackSectorStateAt(model: TrackTimingModel, cts: number): SectorState | null {
+  const state = liveSectors(model, cts)
+  if (state?.broadcast && model.reference !== undefined) state.broadcast.external = model.reference
+  return state
+}
+
+function liveSectors(model: TrackTimingModel, cts: number): SectorState | null {
   // An ordinary running clock needs no sector geometry. Keep it resetting at real crossings
   // while waiting for the first usable circuit, without inventing S1/S2 results or a delta.
   if (model.error) return model.referenceLapNumber === null && model.crossings.length
@@ -506,6 +519,18 @@ export function getTrackDeltaStateAt(model: TrackTimingModel, cts: number): Delt
   if (model.error) return empty
   const lap = lapAt(model, cts)
   if (!lap || lap.excluded || cts > lap.validUntil || !lap.times.length) return empty
+  if (model.reference !== undefined) {
+    if (!model.reference?.eligible.includes(lap.lapNumber) || !model.geometry || !model.projectGhost) return empty
+    const ref = model.reference.timing
+    const distance = lapDistanceAt(lap, cts)
+    const at = distance >= model.routeLengthM ? ref.end : arrival(ref.times, ref.distances, distance)
+    if (at === null) return empty
+    const elapsed = cts - lap.start, deltaMs = elapsed - (at - ref.start)
+    const baselineLapMs = ref.end - ref.start
+    const ghost = lapDistanceAt(ref, Math.min(ref.end, ref.start + elapsed))
+    return { deltaMs, baselineLapMs, predictedLapMs: baselineLapMs + deltaMs, ghostCts: null,
+      ghostPosition: model.projectGhost(pointOnRoute(model.geometry, ghost)) }
+  }
   // Freeze the reference for the whole lap, including its S1/S2 results.
   const baseline = model.curves.filter((c) => c.lapEndCts <= lap.start)
     .reduce<LapDistanceCurve | null>((best, c) => !best || c.totalTimeMs < best.totalTimeMs ? c : best, null)

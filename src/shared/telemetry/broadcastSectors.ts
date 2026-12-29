@@ -4,6 +4,7 @@ export type SectorColour = 'pending' | 'white' | 'purple' | 'green' | 'yellow'
 export interface BroadcastTimingContext {
   cts: number
   boundaries: readonly SectorBoundary[]
+  external?: import('../project/reference').AlignedReference | null
   crossings: readonly number[]
 }
 export interface BroadcastTimingFrame {
@@ -36,7 +37,7 @@ const smooth = (x: number): number => { const t = Math.max(0, Math.min(1, x)); r
 const holdMs = (seconds: number): number => Number.isFinite(seconds) ? Math.max(0, Math.min(60, seconds)) * 1000 : 0
 
 /** Each lookup is independent: scrubbing, trims and out-of-order Workers produce the same frame.
- * The reference is a real valid lap completed by this lap's start, not theoretical best sectors.
+ * Use a verified historical lap or the fastest valid lap completed by this lap's start.
  * GPS-invalid laps have no boundary and therefore cannot generate a result or become a reference.
  */
 export function getBroadcastTimingFrame(
@@ -74,12 +75,20 @@ export function getBroadcastTimingFrame(
   const shownEvent = event && event.at >= lapStart && event.hold > 0 && cts < event.at + event.hold ? event : null
   const display = shownEvent?.boundary ?? current
   const displayStart = display?.lapStartCts ?? lapStart
-  const reference = valid.filter((b) => b.lapEndCts <= displayStart)
-    .reduce<SectorBoundary | null>((best, b) => !best || cumulative(b)[2] < cumulative(best)[2] ? b : best, null)
+  const { external } = context
+  const ref = display && external?.eligible.includes(display.lapNumber) ? external.timing : null
+  const reference: SectorBoundary | null = external === undefined
+    ? valid.filter((b) => b.lapEndCts <= displayStart)
+      .reduce<SectorBoundary | null>((best, b) => !best || cumulative(b)[2] < cumulative(best)[2] ? b : best, null)
+    : ref && { lapNumber: ref.lapNumber, lapStartCts: ref.start, s1Cts: ref.s1!, s2Cts: ref.s2!, lapEndCts: ref.end, isOutLap: false }
   const completed = shownEvent ? shownEvent.index + 1 : current ? checkpoints(current).filter((at) => at <= cts).length : 0
   const checkpoint = (shownEvent ? shownEvent.index + 1 : Math.min(3, completed + 1)) as 1 | 2 | 3
   const colours: SectorColour[] = [0, 1, 2].map((index) => {
     if (!display || index >= completed) return 'pending'
+    if (external !== undefined) {
+      if (!reference) return 'white'
+      return sectors(display)[index] <= sectors(reference)[index] ? 'green' : 'yellow'
+    }
     const at = checkpoints(display)[index]
     // A usable prefix can show its own checkpoint, but a GPS-invalid completed lap must never
     // supply the historical benchmark for a later lap's colour.

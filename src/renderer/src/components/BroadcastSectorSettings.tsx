@@ -14,7 +14,7 @@ export default function BroadcastSectorSettings({ style, onChange }: {
       </select>
     </label>
     {style.layout === 'broadcast' && <>
-      <span className="field__hint">{t("Compares with the fastest valid lap completed before this lap started. With one driver, a new personal best is also the session best (purple). Position and tyre are labels you set.")}</span>
+      <span className="field__hint">{t("Broadcast splits use the selected reference. Against a historical lap, green means equal or faster and yellow means slower. Automatic mode compares with the best prior valid lap.")}</span>
       {(['driverName', 'positionLabel', 'teamLabel'] as const).map((key) => <label className="field" key={key}>
         <span>{t({ driverName: 'Driver name', positionLabel: 'Position', teamLabel: 'Team initials (without logo)' }[key])}</span>
         <input type="text" maxLength={key === 'driverName' ? 60 : 8} value={style[key] ?? ''} onChange={(e) => onChange({ ...style, [key]: e.target.value })} />

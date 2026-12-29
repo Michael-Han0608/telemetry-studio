@@ -1,5 +1,11 @@
 import { app, shell, BrowserWindow, ipcMain, dialog } from 'electron'
 import { openTrackDatabase } from './project/trackDatabase'
+import type { VerifyBest } from './project/bestStore'
+import { metadataOnly } from '../shared/project/bestHistory'
+import { referenceStore } from './project/referenceStore'
+import { listRecentProjects, defaultRecentProjectsFilePath } from './project/recentProjects'
+import { Worker } from 'node:worker_threads'
+import bestWorkerPath from './telemetry/bestWorker?modulePath'
 import { join } from 'path'
 import { appendFileSync } from 'fs'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
@@ -13,6 +19,15 @@ import { registerUpdaterListeners } from './app/updater'
 app.commandLine.appendSwitch('enable-features', chromiumFeaturesFor(process.platform).join(','))
 
 registerVideoProtocolPrivilege()
+
+const timingWorker = <T>(workerData: unknown) => new Promise<T>((resolve, reject) => {
+  const worker = new Worker(bestWorkerPath, { workerData, execArgv: [] })
+  worker.once('message', resolve)
+  worker.once('error', reject)
+  worker.once('exit', code => reject(new Error('Lap verification worker exited (' + code + ')')))
+})
+
+const verifyBest: VerifyBest = (input, tracks) => timingWorker({ input, tracks })
 
 // A renderer or GPU-process crash (e.g. a driver-level TDR from sustained heavy canvas/video load)
 // shows up to the user as a plain black window with zero explanation -- React's own ErrorBoundary
@@ -98,13 +113,38 @@ app.whenReady().then(() => {
       event.returnValue = written
       if (written) for (const win of BrowserWindow.getAllWindows()) {
         if (win.webContents !== event.sender) win.webContents.send('tracks:changed')
+        else win.webContents.send('bests:changed')
       }
     } catch { event.returnValue = false }
   })
   app.once('will-quit', () => library?.close())
 
+  function bestsChanged(annotationsOnly = false) {
+    for (const win of BrowserWindow.getAllWindows()) win.webContents.send('bests:changed', annotationsOnly)
+  }
+  ipcMain.on('bests:read', (event, clips, raw, name) => {
+    try { event.returnValue = tracks().bests.read(clips, raw, name) } catch { event.returnValue = null }
+  })
+  ipcMain.on('bests:edit', (event, previous, change) => {
+    try {
+      const ok = tracks().bests.edit(previous, change)
+      event.returnValue = ok
+      if (ok) bestsChanged(metadataOnly(change))
+    } catch { event.returnValue = false }
+  })
+
   registerVideoProtocolHandler()
-  registerIpcHandlers()
+  // Register the save immediately. SQLite orders verification across processes.
+  const references = referenceStore(tracks,
+    async () => (await listRecentProjects(defaultRecentProjectsFilePath())).map(r => r.path),
+    (input, source, tracks) => timingWorker({ input, source, tracks }))
+  registerIpcHandlers(async (path, payload, confirmRemoval) => {
+    references.remember(path)
+    let mediaConflict = false
+    const ok = await tracks().bests.record(path, payload, verifyBest, () => { mediaConflict = true }, confirmRemoval)
+    bestsChanged()
+    return mediaConflict ? 'media' : ok
+  }, references)
   registerUpdaterListeners()
   clearPreviewCache()
   createWindow()

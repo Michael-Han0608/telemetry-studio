@@ -209,7 +209,8 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
   // that have no visual effect of their own when unmet, which reads as "the feature doesn't work"
   // rather than "not available yet." Recomputes lap crossings the same way WidgetLayer.tsx does for
   // the real ghost/deltaTime logic, just for this one status line.
-  const ghostEnabled = selected?.type === 'gpsTrack' && selected.style.showGhost
+  const historical = useProjectStore(s => !!s.reference)
+  const ghostEnabled = !historical && selected?.type === 'gpsTrack' && selected.style.showGhost
   const ghostDetection = useMemo(() => ghostEnabled && imported && startFinish
     ? detectLapTiming(imported.telemetry.samples, startFinish, startFinishRadiusM, crossingAdjustmentsMs, ignoredCrossings, excludedLaps)
     : null, [ghostEnabled, imported, startFinish, startFinishRadiusM, crossingAdjustmentsMs, ignoredCrossings, excludedLaps])
@@ -757,7 +758,7 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
               checked={style.showGhost}
               onChange={(e) => updateWidget(selected.id, { style: { ...style, showGhost: e.target.checked } })}
             />
-            <span>{t("Show ghost (best lap's position)")}</span>
+            <span>{t("Show ghost (reference lap)")}</span>
           </label>
           {style.showGhost && (
             <>
@@ -769,7 +770,8 @@ function PropertyPanel({ calibration }: { calibration?: AutoAxisCalibration }): 
                   onChange={(e) => updateWidget(selected.id, { style: { ...style, ghostColor: e.target.value } })}
                 />
               </label>
-              <span className="field__hint">{t("A second marker at your fastest completed lap's own position at this same elapsed time into its lap -- shows ahead/behind spatially on the track, not just as a number.")}</span>
+              <span className="field__hint">{t("The second marker shows the reference lap at the same elapsed time on this track.")}</span>
+              {historical && <span className="field__hint">{t("The historical marker appears only on verified complete laps.")}</span>}
               {ghostStatus === 'no-start-finish' && (
                 <span className="field__hint field__hint--warning">{t("⚠ Not shown yet -- set a start/finish line first (see the Start/finish line section at the top).")}</span>
               )}

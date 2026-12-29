@@ -55,6 +55,7 @@ export interface RunExportOptions {
   /** Start/finish detection radius, meters -- see shared/types.ts's ProjectPayload.startFinishRadiusM. */
   startFinishRadiusM: number
   sectorTiming?: SectorTimingSettings
+  reference?: import('../../shared/project/reference').AlignedReference
   corners?: TrackCorner[]
   excludedLaps?: LapExclusionSet
   /** Manual per-crossing time corrections for startFinish -- see shared/types.ts's CrossingAdjustments. */
@@ -635,7 +636,7 @@ export async function runExport(options: RunExportOptions): Promise<void> {
     telemetry,
     startFinish,
     startFinishRadiusM,
-    sectorTiming, corners,
+    sectorTiming, corners, reference,
     excludedLaps,
     crossingAdjustmentsMs,
     ignoredCrossings,
@@ -701,7 +702,7 @@ export async function runExport(options: RunExportOptions): Promise<void> {
           telemetry: { ...telemetry!, imuArchive: undefined },
           startFinish,
           startFinishRadiusM,
-          sectorTiming, corners,
+          sectorTiming, corners, reference,
           excludedLaps,
           crossingAdjustmentsMs,
           ignoredCrossings,
@@ -732,7 +733,8 @@ export async function runExport(options: RunExportOptions): Promise<void> {
       sectorTiming,
       excludedLaps,
       transparent,
-      corners
+      corners,
+      reference
     )
     return {
       roi: renderer.roi,

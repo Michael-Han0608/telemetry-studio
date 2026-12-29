@@ -68,6 +68,32 @@ speedometer widgets running together over real footage.
   one reference circuit and fixed S1/S2 locations. Set markers from the video or edit their
   coordinates under **WIDGETS → Sectors & Delta**. S3 ends at the shared lap start/finish line.
   See [timing settings](docs/fixed-sector-timing.md).
+- **Local personal bests** — under **Widgets → Sectors & Delta → Personal bests**, compare the
+  current session with saved results on the same layout, direction and timing line. A successful
+  manual project save updates the fastest eligible lap for that video sequence. See the
+  [PB guide and track roadmap (中文)](docs/roadmap.zh-CN.md).
+- **Cross-project reference laps** — under **Widgets → Sectors & Delta → Reference lap**, load
+  another saved session on the same layout and timing line. Use its best lap or any verified
+  lap for distance-aligned Delta, Predicted Lap and broadcast splits at the current gates.
+  Save the selection with the project. Reopening and exporting both verify the source.
+- **Session theoretical best** — open **Widgets → Sectors & Delta → Session theoretical best**
+  to compare your fastest eligible lap with the sum of this session’s best S1, S2 and S3 times.
+  Each split shows its source lap and potential gain. This requires a unique GPS match to a
+  saved layout with the same timing line. Only actual laps enter PB history or serve as references.
+- **Session history** — open **Widgets → Sectors & Delta → Session history** to view saved
+  sessions by layout, direction and timing conditions. Filter by driving date or optional kart model,
+  search by project, video, session ID or note, then compare each session’s fastest actual lap with a baseline of your
+  choice. Expand a result to inspect eligible laps, average lap time and source details. A
+  verified full recording can replace an earlier chapter. Conflicting records stay out of PBs
+  and reference selection until you resolve them.
+- **Session notes** — save a project with eligible laps, then choose **Add note** in **Personal bests**
+  or expand a result in **Session history**. Edit or delete the note there. Notes stay with the local
+  result across Save As and have no effect on PBs, references or Delta. If chapters have different
+  notes, review their original text before merging. If a save would delete notes, the app writes
+  the project first, then asks you to confirm the number of results and notes affected, including
+  notes from separately saved chapters. Cancel to keep the local records. Restoring laps cannot
+  recover deleted notes. If the library becomes unavailable, keep the editor open and retry or
+  copy your draft. A conflicting edit in another window leaves your draft intact for comparison.
 - **Manual lap results** — open **Lap results** beside **Fastest lap** to exclude or restore a
   completed result without deleting its crossings or changing its lap number. Timing references,
   best sectors, the tower, fastest-lap actions, comparison graphs and recap respect the selection.

@@ -101,6 +101,10 @@ afterEach(() => { vi.restoreAllMocks() })
 describe('runExport lifecycle and source protection', () => {
   it.each([1, 2, 3, 4] as const)('passes fixed markers and manual result decisions through the %i-renderer path', async (renderWorkers) => {
     const config = options({
+      reference: { eligible: [1, 2], timing: {
+        lapNumber: 3, start: 2000, end: 3000, completed: true, validUntil: 3000, reason: null,
+        excluded: false, longStopAt: null, times: [2000, 3000], distances: [0, 100], s1: 2300, s2: 2700
+      } },
       corners: [{ name: 'T1', origin: { lat: 30, lon: 106 },
         entry: { lat: 30.001, lon: 106, anchor: { headingDeg: 22, progress: .1 } },
         exit: { lat: 30.002, lon: 106, anchor: { headingDeg: 76, progress: .2 } } }],
@@ -113,9 +117,11 @@ describe('runExport lifecycle and source protection', () => {
     if (renderWorkers > 1) {
       expect(mocks.parallel).toHaveBeenCalledOnce()
       expect(mocks.parallel.mock.calls[0][0]).toMatchObject({
-        sectorTiming: config.sectorTiming, excludedLaps: config.excludedLaps, corners: config.corners
+        sectorTiming: config.sectorTiming, excludedLaps: config.excludedLaps, corners: config.corners,
+        reference: config.reference
       })
     } else {
+      expect(mocks.serial.mock.calls[0][16]).toEqual(config.reference)
       expect(mocks.serial.mock.calls[0][15]).toEqual(config.corners)
       expect(mocks.serial.mock.calls[0][12]).toEqual(config.sectorTiming)
       expect(mocks.serial.mock.calls[0][13]).toEqual(config.excludedLaps)
@@ -134,7 +140,7 @@ describe('runExport lifecycle and source protection', () => {
         config.settings.width, config.settings.height, config.widgets, config.sampler, config.startFinish,
         config.startFinishRadiusM, config.crossingAdjustmentsMs, config.ignoredCrossings,
         config.trimEndMs, config.trimStartMs, config.defaultFontFamily, undefined,
-        config.sectorTiming, config.excludedLaps, false, config.corners
+        config.sectorTiming, config.excludedLaps, false, config.corners, config.reference
       )
     } else {
       expect(mocks.parallel).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ transparentHud: false }), undefined, renderWorkers)
@@ -184,7 +190,7 @@ describe('runExport lifecycle and source protection', () => {
         config.settings.width, config.settings.height, config.widgets, config.sampler, config.startFinish,
         config.startFinishRadiusM, config.crossingAdjustmentsMs, config.ignoredCrossings,
         config.trimEndMs, config.trimStartMs, config.defaultFontFamily, undefined,
-        config.sectorTiming, config.excludedLaps, true, config.corners
+        config.sectorTiming, config.excludedLaps, true, config.corners, config.reference
       )
     } else {
       expect(mocks.parallel).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ transparentHud: true }), undefined, renderWorkers)
@@ -349,7 +355,7 @@ describe('runExport lifecycle and source protection', () => {
       config.settings.width, config.settings.height, config.widgets, config.sampler, config.startFinish,
       config.startFinishRadiusM, config.crossingAdjustmentsMs, config.ignoredCrossings,
       config.trimEndMs, config.trimStartMs, config.defaultFontFamily, undefined,
-      config.sectorTiming, config.excludedLaps, transparentHud, config.corners
+      config.sectorTiming, config.excludedLaps, transparentHud, config.corners, config.reference
     )
     expect(console.warn).toHaveBeenCalledWith('[export] parallel renderer unavailable; using one renderer:', expect.any(Error))
     expect(console.log).toHaveBeenCalledWith('[export] frame renderer: 1 worker(s)')

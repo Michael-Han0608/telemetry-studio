@@ -1,10 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createCorner, insideCorner, projectCorners, resolveCorners, verifiedCorners } from '@shared/telemetry/corners'
 import { cornersSchema } from '@shared/project/schema'
 import { computeTrackTiming, trackDistanceAt } from '@shared/telemetry/trackTiming'
 import { detectLapTiming } from '@shared/telemetry/laps'
-import { captureTrack, planTrack, suggestionError } from './trackLibrary'
-import { OUTLINE_SIZE, recognizeTrack } from './trackRecognition'
+import type { LapExclusionSet } from '@shared/types'
+import { parseTracks } from '@shared/project/tracks'
+import { circuitDirection } from '@shared/telemetry/trackDirection'
+import { ALL_LAPS_EXCLUDED, canReplaceTrack, candidateTrack, captureTrack, confirmLegacyUpgrade, planTrack, suggestionError } from './trackLibrary'
+import { OUTLINE_SIZE, recognizeTrack } from '@shared/telemetry/trackRecognition'
 
 function laps(count: number, direction = 1, radius = 80) {
   return Array.from({ length: 240 * count + 1 }, (_, i) => {
@@ -23,6 +26,101 @@ const project = { startFinish: { lat: 30, lon: 106 }, startFinishRadiusM: 15 }
 const model = computeTrackTiming(samples, [0, 60000])
 const track = captureTrack('North', project, model.gates, model.route)
 const legacy = captureTrack('Legacy', project, model.gates)
+
+describe('local venue and layout classification', () => {
+  const profile = { venue: 'North', layout: 'Kart', pending: false }
+  const route = { ...track, profile }
+  const state = { ...project, imported, crossingAdjustmentsMs: {}, ignoredCrossings: {} }
+  const reverse = laps(5, -1)
+  const backward = computeTrackTiming(reverse, [0, 60000])
+  const inverse = { ...captureTrack('Reverse', project, backward.gates, backward.route), profile }
+  it('derives the rotation from travel order, including a reversed layout with the same name and venue', () => {
+    expect(circuitDirection(route.outline!)).toBe('counterclockwise')
+    expect(circuitDirection(inverse.outline!)).toBe('clockwise')
+    for (const library of [[route, inverse], [inverse, route]]) {
+      expect(recognizeTrack(samples, library)).toMatchObject({ kind: 'match', name: 'North' })
+      expect(recognizeTrack(reverse, library)).toMatchObject({ kind: 'match', name: 'Reverse' })
+    }
+    expect(planTrack(state, inverse).error).toBeTruthy()
+    expect(planTrack({ ...state, imported: { ...imported, telemetry: { ...imported.telemetry, samples: laps(5, 1, 120) } } }, route).error).toBeTruthy()
+  })
+  it('does not assign a rotation to a self-crossing outline', () => {
+    const points = [[0, 0], [1, 1], [0, 1], [2, 0]].map(([lat, lon]) => ({ lat, lon }))
+    expect(circuitDirection({ points, lengthM: 250 })).toBe('unknown')
+  })
+  it('keeps ambiguous paired profiles pending even with explicit manual selection', () => {
+    const pending = { ...route, name: 'B', profile: { ...profile, layout: 'Other', pending: true } }
+    expect(planTrack(state, pending).error).toBeTruthy()
+    for (const tracks of [[pending], [route, pending], [pending, route]]) {
+      expect(recognizeTrack(samples, tracks).kind).toBe('ambiguous')
+    }
+  })
+  it('preserves legacy entries and prevents overwriting a different layout or timing condition by name', () => {
+    expect(parseTracks(JSON.stringify([legacy, route]))).toEqual([legacy, route])
+    expect(() => parseTracks(JSON.stringify([route, route]))).toThrow()
+    expect(() => parseTracks(JSON.stringify([{ ...route, profile: { ...profile, venue: ' ' } }]))).toThrow()
+    expect(canReplaceTrack(route, structuredClone(route))).toBe(true)
+    for (const other of [inverse, track, { ...route, profile: { ...profile, layout: 'Other' } },
+      { ...route, startFinishRadiusM: 18 }]) expect(canReplaceTrack(route, other)).toBe(false)
+  })
+  it('blocks a same-name legacy overwrite before confirmation for any changed detection condition', () => {
+    const old = { ...legacy, name: track.name }
+    const confirm = vi.fn(() => true)
+    for (const changed of [
+      { startFinish: { ...project.startFinish, lat: 40 } },
+      { startFinish: { ...project.startFinish, lon: 107 } },
+      { startFinish: { ...project.startFinish, headingDeg: 0 } },
+      { startFinish: { ...project.startFinish, interpolate: true } },
+      { startFinishRadiusM: 10 }, { profile }
+    ]) {
+      const saved = { ...track, ...changed }
+      expect(canReplaceTrack(old, saved)).toBe(false)
+      expect(confirmLegacyUpgrade(state, old, saved, confirm).kind).toBe('incompatible')
+    }
+    const reversedState = { ...state, imported: { ...imported, telemetry: { ...imported.telemetry, samples: reverse } } }
+    const reversed = captureTrack(track.name, project, backward.gates, backward.route)
+    expect(confirmLegacyUpgrade(reversedState, old, reversed, confirm).kind).toBe('incompatible')
+    expect(confirm).not.toHaveBeenCalled()
+  })
+  it('upgrades only the outline after confirmation, retaining old pins, corners and timing settings', () => {
+    const old = { ...legacy, name: track.name, startFinish: { ...legacy.startFinish, interpolate: false },
+      corners: [createCorner(model, project.startFinish, 'T1', 40, 65)!] }
+    const before = structuredClone(old)
+    const captured = { ...track, sectorTiming: { ...track.sectorTiming, s1: samples[50] } }
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true)
+    expect(confirmLegacyUpgrade(state, old, captured, confirm)).toEqual({ kind: 'cancelled' })
+    expect(old).toEqual(before)
+    expect(confirmLegacyUpgrade(state, old, captured, confirm)).toEqual({
+      kind: 'upgrade', track: { ...before, outline: captured.outline }
+    })
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(old).toEqual(before)
+  })
+  it('retains GPS identity while excluding all usable laps and restoring one or all', () => {
+    const excludedLaps = { '60000:120000': true, '120000:180000': true, '180000:240000': true }
+    const all = { ...state, excludedLaps }
+    expect(recognizeTrack(samples, [route])).toMatchObject({ kind: 'match', laps: 3 })
+    expect(suggestionError(all, route)).toBe(ALL_LAPS_EXCLUDED)
+    expect(planTrack(all, route)).toEqual({ error: ALL_LAPS_EXCLUDED })
+    const restoredSets: LapExclusionSet[] = [{ '60000:120000': true, '180000:240000': true }, {}, { '1:2': true }]
+    for (const restored of restoredSets) {
+      const current = { ...state, excludedLaps: restored }
+      expect(suggestionError(current, route)).toBeNull()
+      expect(planTrack(current, route)).toMatchObject({ clearsEdits: false })
+    }
+    expect(suggestionError({ ...all, startFinishRadiusM: 9 }, route)).toBeNull()
+    expect(planTrack(all, inverse).error).not.toBe(ALL_LAPS_EXCLUDED)
+  })
+  it('previews automatic gates without changing invalid manual ones or crossing decisions', () => {
+    const edited = { ...state, sectorTiming: { s1: samples[160], s2: samples[80] }, crossingAdjustmentsMs: { '1': 20 } }
+    const original = structuredClone(edited)
+    expect(candidateTrack(edited, false)).toBeNull()
+    const candidate = candidateTrack(edited, true)
+    expect(candidate?.verified).toBe(true)
+    expect(candidate?.track.sectorTiming.s1.anchor).toBeDefined()
+    expect(edited).toEqual(original)
+  })
+})
 
 describe('custom corner regions', () => {
   const pin = (name: string, a: number, b: number) => createCorner(model, project.startFinish, name, a, b)!

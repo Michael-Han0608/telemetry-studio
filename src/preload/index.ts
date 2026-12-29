@@ -1,4 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { ReferenceRequest, ReferenceResult, ReferenceTarget } from '../shared/project/reference'
+import type { BestEdit, BestHistory, BestRecord } from '../shared/project/bestHistory'
 import { electronAPI } from '@electron-toolkit/preload'
 import type { OverlayExportRequest } from '../shared/export/overlayExport'
 import type { ClipInfo, ImuArchive, MotionMode, MotionSolution, TelemetryData, VboLog, ImportResult, ProjectPayload, ImportProgress, VideoMeta, WidgetInstance, WidgetLayoutPreset, RecentProject, UpdateCheckResult } from '../shared/types'
@@ -9,6 +11,17 @@ export interface ExportProgress {
 }
 
 const api = {
+  loadReference: (target: ReferenceTarget, request: ReferenceRequest): Promise<ReferenceResult> =>
+    ipcRenderer.invoke('reference:load', target, request),
+  referenceUnchanged: (source: string, project: string, stamp: string): Promise<boolean> =>
+    ipcRenderer.invoke('reference:unchanged', source, project, stamp),
+  readBests: (clips: ClipInfo[], raw: string | null, name?: string): BestHistory | null => ipcRenderer.sendSync('bests:read', clips, raw, name),
+  editBest: (previous: BestRecord, change: BestEdit): boolean => ipcRenderer.sendSync('bests:edit', previous, change),
+  onBestsChanged(callback: (annotationsOnly: boolean) => void) {
+    const listener = (_event: Electron.IpcRendererEvent, annotationsOnly = false): void => callback(annotationsOnly)
+    ipcRenderer.on('bests:changed', listener)
+    return () => ipcRenderer.removeListener('bests:changed', listener)
+  },
   readTrackLibrary: (): { raw: string | null } | null => ipcRenderer.sendSync('tracks:read'),
   replaceTrackLibrary: (previous: string | null, next: string): boolean => ipcRenderer.sendSync('tracks:replace', previous, next),
   onTracksChanged(callback: () => void) {

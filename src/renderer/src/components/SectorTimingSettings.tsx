@@ -6,6 +6,7 @@ import { computeTrackTiming, DEFAULT_SECTOR_TIMING, markerCoordinate, planSector
 import CornerEditor from './CornerEditor'
 import { verifiedCorners, type CornerRegion } from '@shared/telemetry/corners'
 import TrackLibrary from './TrackLibrary'
+import { useReference } from '../store/reference'
 import { useProjectStore } from '../store/projectStore'
 
 const TimingMap = memo(function TimingMap({ model, regions }: { model: TrackTimingModel; regions: CornerRegion[] | null }): React.JSX.Element | null {
@@ -69,6 +70,7 @@ function MarkerEditor({ label, point, manual, currentTime, onChange }: {
 }
 
 export default function SectorTimingSettings({ setFinishHere }: { setFinishHere: () => void }): React.JSX.Element {
+  const { active } = useReference()
   const generation = useProjectStore(s => s.projectGeneration)
   const imported = useProjectStore((s) => s.imported)
   const startFinish = useProjectStore((s) => s.startFinish)
@@ -82,8 +84,8 @@ export default function SectorTimingSettings({ setFinishHere }: { setFinishHere:
   const model = useMemo(() => {
     if (!imported || !startFinish) return null
     const detected = detectLapTiming(imported.telemetry.samples, startFinish, radius, adjustments, ignored, excludedLaps)
-    return computeTrackTiming(imported.telemetry.samples, detected.crossings, settings, detected.excludedLapNumbers)
-  }, [imported, startFinish, radius, adjustments, ignored, settings, excludedLaps])
+    return computeTrackTiming(imported.telemetry.samples, detected.crossings, settings, detected.excludedLapNumbers, active)
+  }, [imported, startFinish, radius, adjustments, ignored, settings, excludedLaps, active])
   const corners = useProjectStore(s => s.corners)
   const regions = useMemo(() => verifiedCorners(model, startFinish, corners), [model, startFinish, corners])
   const current = imported ? nearestLatLon(imported.telemetry.samples, cts) : null
@@ -101,10 +103,10 @@ export default function SectorTimingSettings({ setFinishHere }: { setFinishHere:
   const lap = model?.laps.find((l) => cts >= l.start && (cts < l.end || (!l.completed && cts === l.end)))
   return <div className="property-panel__section">
     <div className="property-panel__header"><span>{t("Sectors & Delta")}</span></div>
-    <span className="field__hint">{t("Sector Timer, Delta Time and Predicted Lap share fixed track positions and the same fastest valid reference lap. Pause at a sector line, then set its position.")}</span>
-    <TrackLibrary key={generation} model={model} />
+    <span className="field__hint">{t("Delta, prediction and broadcast splits share one reference. Pause at a sector line to set its position.")}</span>
+    <TrackLibrary key={'tracks-' + generation} model={model} />
     {model && <TimingMap model={model} regions={regions} />}
-    <CornerEditor key={generation} model={model} regions={regions} />
+    <CornerEditor key={'corners-' + generation} model={model} regions={regions} />
     {!startFinish && (settings.s1 || settings.s2 ? <>
       <span className="field__hint">{t("Manual sector markers are retained. Set the finish line again to restore them, or switch to automatic sectors.")}</span>
       <button className="property-panel__delete" onClick={() => {

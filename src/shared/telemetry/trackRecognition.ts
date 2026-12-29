@@ -1,8 +1,8 @@
-import type { LatLon, TelemetrySample } from '@shared/types'
-import { distanceMeters, GPS_MOTION_LIMITS } from '@shared/telemetry/gpsContinuity'
-import { detectLapTiming } from '@shared/telemetry/laps'
-import { computeTrackTiming } from '@shared/telemetry/trackTiming'
-import type { Track } from './trackLibrary'
+import type { LatLon, TelemetrySample } from '../types'
+import { distanceMeters, GPS_MOTION_LIMITS } from './gpsContinuity'
+import { detectLapTiming } from './laps'
+import { computeTrackTiming } from './trackTiming'
+import type { Track } from '../project/tracks'
 
 export const OUTLINE_SIZE = 128
 type Outline = { lengthM: number; points: LatLon[] }
@@ -49,6 +49,23 @@ function compare(a: Outline, b: Outline, reverse: boolean) {
   return 'close'
 }
 
+export function matchesForwardLap(outline: Outline, route: LatLon[]): boolean {
+  const shape = trackOutline(route)
+  return compare(outline, shape, false) === 'close' && compare(outline, shape, true) === 'different'
+}
+
+export function trackHeading(track: Track, outline: Outline): number {
+  return track.startFinish.headingDeg ?? measuredHeading(track, outline)
+}
+
+export function measuredHeading(track: Track, outline: Outline): number {
+  const stride = Math.max(1, Math.min(OUTLINE_SIZE / 8, Math.ceil(track.startFinishRadiusM * OUTLINE_SIZE / outline.lengthM)))
+  const before = outline.points[OUTLINE_SIZE - stride], after = outline.points[stride]
+  const tangent = Math.atan2((after.lon - before.lon) * Math.cos(track.startFinish.lat * Math.PI / 180),
+    after.lat - before.lat) * 180 / Math.PI
+  return (tangent + 360) % 360
+}
+
 export function recognizeTrack(samples: TelemetrySample[], tracks: Track[]): Recognition {
   if (!samples.length) return { kind: 'insufficient' }
   if (!tracks.some(track => track.outline)) return { kind: 'legacy' }
@@ -64,11 +81,7 @@ export function recognizeTrack(samples: TelemetrySample[], tracks: Track[]): Rec
     const { lat, lon, interpolate } = startFinish
     // Unlocked timing alone picks the majority direction and hides opposing passes.
     // Use the outline tangent at the finish to query both directions explicitly.
-    const stride = Math.max(1, Math.min(OUTLINE_SIZE / 8, Math.ceil(radius * OUTLINE_SIZE / outline.lengthM)))
-    const before = outline.points[OUTLINE_SIZE - stride], after = outline.points[stride]
-    const tangent = Math.atan2((after.lon - before.lon) * Math.cos(lat * Math.PI / 180),
-      after.lat - before.lat) * 180 / Math.PI
-    const headingDeg = startFinish.headingDeg ?? (tangent + 360) % 360
+    const headingDeg = trackHeading(track, outline)
     const { crossings } = detectLapTiming(samples, { lat, lon, interpolate, headingDeg }, radius)
     const opposite = detectLapTiming(samples, { lat, lon, interpolate, headingDeg: (headingDeg + 180) % 360 }, radius)
     if (crossings.length && opposite.crossings.length) { uncertain = true; continue }
@@ -92,6 +105,8 @@ export function recognizeTrack(samples: TelemetrySample[], tracks: Track[]): Rec
     const actual = detectLapTiming(samples, startFinish, radius)
     const checked = computeTrackTiming(samples, actual.crossings, track.sectorTiming)
     if (checked.error || checked.curves.length < 2) { uncertain = true; continue }
+    // Unconfirmed routes still veto another plausible layout, even if manually selected.
+    if (track.profile?.pending) { uncertain = true; continue }
     matches.push({ name: track.name, laps: forward })
   }
   if (matches.length > 1 || uncertain) return { kind: 'ambiguous' }

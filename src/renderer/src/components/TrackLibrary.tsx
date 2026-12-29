@@ -1,9 +1,12 @@
-import { memo, useState, useEffect, useRef } from 'react'
+import { memo, useCallback, useState, useEffect, useRef } from 'react'
 import type { TrackTimingModel } from '@shared/telemetry/trackTiming'
-import { TrackSuggestion } from './TrackSuggestion'
+import { TrackSuggestion, useTrackRecognition } from './TrackSuggestion'
+import { PersonalBests } from './PersonalBests'
 import { t, useLanguage } from '../i18n'
 import { useProjectStore } from '../store/projectStore'
-import { captureTrack, planTrack, readTracks, writeTracks, type Track } from '../store/trackLibrary'
+import { TrackPreview, TrackProfileEditor } from './TrackProfile'
+import { recognizeTrack } from '@shared/telemetry/trackRecognition'
+import { canReplaceTrack, captureTrack, confirmLegacyUpgrade, planTrack, readTracks, writeTracks, type Track } from '../store/trackLibrary'
 
 function loadLibrary() {
   try { return readTracks() } catch { return null }
@@ -15,6 +18,7 @@ export default memo(function TrackLibrary({ model }: { model: TrackTimingModel |
   useLanguage()
   const details = useRef<HTMLDetailsElement>(null)
   const [library, setLibrary] = useState(loadLibrary)
+  const recognition = useTrackRecognition(library?.tracks)
   const [name, setName] = useState('')
   const [selected, setSelected] = useState('')
   const [notice, setMessage] = useState<string | { timing: string }>('')
@@ -26,21 +30,21 @@ export default memo(function TrackLibrary({ model }: { model: TrackTimingModel |
     setMessage(previous => typeof previous === 'string' ? previous : '')
   }, [model, corners])
 
-  function refresh() {
+  const refresh = useCallback(() => {
     const current = loadLibrary()
     if (current && current.raw === library?.raw) return true
     setLibrary(current)
     setSelected('')
     setMessage('Track library changed. Select the track again.')
     return false
-  }
+  }, [library])
 
   useEffect(() => {
     const check = () => { refresh() }
     const unsubscribe = window.api.onTracksChanged(check)
     window.addEventListener('focus', check)
     return () => { unsubscribe(); window.removeEventListener('focus', check) }
-  }, [library])
+  }, [refresh])
 
   function persist(tracks: Track[], next: string, notice: string) {
     if (!library) return
@@ -64,9 +68,42 @@ export default memo(function TrackLibrary({ model }: { model: TrackTimingModel |
     if (!project.imported) return
     const check = planTrack({ ...project, imported: project.imported }, saved)
     if (check.error) { setMessage({ timing: check.error }); return }
+    const previous = library.tracks.find(item => item.name === saved.name)
+    // Editing gates or corners under an existing local name must retain its classification.
+    if (previous?.profile && !previous.profile.pending) saved.profile = previous.profile
+    if (previous && !previous.outline) {
+      const upgraded = confirmLegacyUpgrade({ ...project, imported: project.imported }, previous, saved, () =>
+        window.confirm(t('Add this GPS outline to the old track? Confirm the layout and direction. Saved timing settings, sectors and corners will be kept.') + '\n' + previous.name))
+      if (upgraded.kind === 'cancelled') return
+      if (upgraded.kind === 'incompatible') {
+        setMessage('The old timing settings or route do not match. Save under a new name.')
+        return
+      }
+      saved = upgraded.track
+    } else if (previous) {
+      if (!canReplaceTrack(previous, saved)) {
+        setMessage('Name already used. Select the saved entry or choose a distinct label.')
+        return
+      }
+      if (!window.confirm(t('Replace this saved track?') + '\n' + saved.name)) return
+    }
     const others = library.tracks.filter(item => item.name !== saved.name)
-    if (others.length !== library.tracks.length && !window.confirm(t('Replace this saved track?') + '\n' + saved.name)) return
     persist([saved, ...others], saved.name, 'Track saved on this device.')
+  }
+
+  function confirmCandidate() {
+    const { imported } = useProjectStore.getState()
+    if (!library || !track?.profile?.pending || !track.outline || !imported || !refresh()) return
+    const confirmed = { ...track, profile: { ...track.profile, pending: false } }
+    const next = library.tracks.map(item => item === track ? confirmed : item)
+    const match = recognizeTrack(imported.telemetry.samples, next)
+    const state = useProjectStore.getState()
+    if (match.kind !== 'match' || match.name !== track.name || planTrack({ ...state, imported }, confirmed).error) {
+      setMessage('GPS does not uniquely verify this layout and direction. Keep this candidate pending.')
+      return
+    }
+    if (!window.confirm(t('Confirm this personal layout, travel direction and timing line on this device?') + '\n' + track.name)) return
+    persist(next, track.name, 'Track saved on this device.')
   }
 
   function apply() {
@@ -75,6 +112,9 @@ export default memo(function TrackLibrary({ model }: { model: TrackTimingModel |
     const plan = planTrack({ ...project, imported: project.imported }, track)
     if (plan.error !== undefined) { setMessage({ timing: plan.error }); return }
     if (plan.unchanged) { setMessage({ timing: 'These track settings are already applied.' }); return }
+    if (recognition.result?.kind !== 'match' || recognition.match?.name !== track.name) {
+      if (!window.confirm(t('Apply timing settings only? Manual selection cannot resolve GPS ambiguity or enable a PB.'))) return
+    }
     if (plan.replacesLine || plan.clearsEdits) {
       const warning = plan.clearsEdits
         ? t('This changes the timing line and clears crossing corrections, ignored crossings and excluded laps. Continue?')
@@ -89,7 +129,7 @@ export default memo(function TrackLibrary({ model }: { model: TrackTimingModel |
   }
 
   return <>
-    {library && library.tracks.length > 0 && <TrackSuggestion tracks={library.tracks} select={value => {
+    {library && library.tracks.length > 0 && <TrackSuggestion {...recognition} select={value => {
       if (!refresh()) return
       setSelected(value)
       setMessage({ timing: 'Check the settings below before applying.' })
@@ -103,14 +143,15 @@ export default memo(function TrackLibrary({ model }: { model: TrackTimingModel |
           <span>{t('Saved tracks')}</span>
           <select value={selected} onChange={e => { setSelected(e.target.value); setMessage('') }}>
             <option value="">{t('Select a track')}</option>
-            {library.tracks.map(item => <option key={item.name} value={item.name}>{item.name}</option>)}
+            {library.tracks.map(item => <option key={item.name} value={item.name}>{item.name}{item.profile?.pending && ' · ' + t('Pending confirmation')}</option>)}
           </select>
         </label>
         {track && <>
           {track.corners?.length && <span className="field__hint">{t('Corners')} · {track.corners.map(c => c.name).join(' · ')}</span>}
-          <span className="field__hint">{track.startFinish.lat.toFixed(5)}, {track.startFinish.lon.toFixed(5)} · {track.startFinishRadiusM} m · {track.startFinish.headingDeg === undefined ? t('Auto') : track.startFinish.headingDeg.toFixed(1) + '°'}</span>
+          <TrackPreview track={track} />
+          {track.profile?.pending && <button className="property-panel__add" onClick={confirmCandidate}>{t('Verify this candidate')}</button>}
           <div className="property-panel__add-row">
-            <button className="property-panel__add" onClick={apply}>{t('Apply track')}</button>
+            <button className="property-panel__add" disabled={track.profile?.pending} onClick={apply}>{t('Apply track')}</button>
             <button className="property-panel__delete" onClick={() => {
               if (window.confirm(t('Delete this saved track? Projects will keep their settings.') + '\n' + track.name))
                 persist(library.tracks.filter(item => item !== track), '', 'Track deleted.')
@@ -125,7 +166,14 @@ export default memo(function TrackLibrary({ model }: { model: TrackTimingModel |
       </label>
       <button className="property-panel__add" disabled={!gates || !name.trim()} onClick={save}>{t('Save current track')}</button>
       {message && <span className="field__hint" role="status">{t(message)}</span>}
+      <TrackProfileEditor tracks={library.tracks} save={saved => {
+        if (!refresh() || library.tracks.some(item => item.name === saved.name)) return
+        persist([saved, ...library.tracks], saved.name, 'Track saved on this device.')
+      }} />
     </>}
     </details>
+    {/* Keep the editor mounted across failed reads. A null raw value is a valid empty library. */}
+    <PersonalBests model={model} match={recognition.match} raw={library?.raw} retryLibrary={refresh}
+      checking={!!library?.tracks.length && !recognition.result} />
   </>
 })

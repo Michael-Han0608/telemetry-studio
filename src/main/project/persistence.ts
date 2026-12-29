@@ -6,6 +6,7 @@ import { v4 as uuidv4 } from 'uuid'
 import { parseProjectFile, telemetryDataSchema, type ProjectFile } from '../../shared/project/schema'
 import type { ProjectPayload, WidgetInstance } from '../../shared/types'
 import { findLrvSibling } from '../video/lrv'
+import { probeVideo, sameVideoFormat } from '../video/probe'
 import { filterGpsTrack, GPS_TRACK_FILTER_VERSION } from '../../shared/telemetry/gpsTrackFilter'
 import { crossingReferences, legacyLapCrossingsForMigration, remapCrossingEdits } from '../../shared/telemetry/laps'
 
@@ -19,6 +20,7 @@ async function saveProject(projectPath: string, payload: ProjectPayload): Promis
   telemetryDataSchema.parse(JSON.parse(raw))
   const project: ProjectFile = {
     version: 2,
+    reference: payload.reference,
     id,
     clips: payload.imported.clips,
     telemetryCacheFile: basename(projectPath) + '.' + id + '.telemetry.json',
@@ -74,6 +76,17 @@ async function openProject(projectPath: string): Promise<ProjectPayload> {
   }))
 
   const telemetry = await readProjectInputs(projectPath, project)
+  // Recover the same camera metadata as a fresh import for pre-UTC projects.
+  // Keep the migration in memory and never replace a timestamp from the file.
+  for (const { video } of clips) {
+    if (video.recordedUtcMs !== undefined) continue
+    try {
+      const actual = await probeVideo(video.path)
+      if (actual.recordedUtcMs && sameVideoFormat(actual, video)) {
+        video.recordedUtcMs = actual.recordedUtcMs
+      }
+    } catch { /* Camera metadata is optional. The verified project and cache remain usable. */ }
+  }
   const originalCrossings = project.crossingReferenceTimes ?? (project.startFinish
     ? legacyLapCrossingsForMigration(telemetry.samples, project.startFinish, project.startFinishRadiusM) : [])
   // Already-filtered caches must round-trip without reclassification, including packets that spill
@@ -98,6 +111,7 @@ async function openProject(projectPath: string): Promise<ProjectPayload> {
 
   return {
     imported: { clips, telemetry },
+    reference: project.reference,
     widgets: project.widgets as WidgetInstance[],
     startFinish: project.startFinish,
     corners: project.corners,

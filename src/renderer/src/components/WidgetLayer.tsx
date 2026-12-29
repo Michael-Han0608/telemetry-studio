@@ -6,6 +6,7 @@ import { computeTrackTiming, getTrackSectorStateAt, getTrackSectorSummaryAt, get
 import { computeCurrentLapSpeedTrace, computeLapSpeedTraces } from '@shared/telemetry/speedTrace'
 import type { SessionSummaryData } from '@shared/render/drawSessionSummary'
 import WidgetBox, { type ActiveGuides } from './WidgetBox'
+import { useReference } from '../store/reference'
 import { useWidgetStore } from '../store/widgetStore'
 import { useProjectStore } from '../store/projectStore'
 
@@ -52,9 +53,10 @@ function WidgetLayer({ style, frameWidth, frameHeight, sampler, currentTimeMs }:
   )
   const crossings = detected?.crossings ?? null
   const excludedNumbers = detected?.excludedLapNumbers
+  const { active } = useReference()
   const timing = useMemo(
-    () => (sampler && crossings ? computeTrackTiming(sampler.samples, crossings, sectorTiming, excludedNumbers) : null),
-    [sampler, crossings, sectorTiming, excludedNumbers]
+    () => (sampler && crossings ? computeTrackTiming(sampler.samples, crossings, sectorTiming, excludedNumbers, active) : null),
+    [sampler, crossings, sectorTiming, excludedNumbers, active]
   )
   const corners = useProjectStore(s => s.corners)
   const cornerOverlay = useMemo(() => projectCorners(sampler?.samples ?? [], verifiedCorners(timing, startFinish, corners)),
@@ -71,7 +73,7 @@ function WidgetLayer({ style, frameWidth, frameHeight, sampler, currentTimeMs }:
   // GPS Track's optional "ghost" marker (style.showGhost) -- shared across every gpsTrack widget
   // instance same as deltaState itself, computed once here rather than per-widget.
   const ghostPosition = useMemo(
-    () => (sampler && deltaState?.ghostCts != null ? sampler.positionAt(deltaState.ghostCts) : null),
+    () => deltaState?.ghostPosition ?? (sampler && deltaState?.ghostCts != null ? sampler.positionAt(deltaState.ghostCts) : null),
     [sampler, deltaState]
   )
   // The full per-lap trace list only depends on telemetry + crossings, not on currentTimeMs, so it's

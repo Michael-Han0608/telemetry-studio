@@ -28,6 +28,8 @@ export interface DeltaState {
    *  visibly ahead/behind on the track shape, matching how a racing-game ghost car works. Null until
    *  a baseline lap exists. */
   ghostCts: number | null
+  /** A historical lap's timestamps belong to another video. Project its ghost on this track instead. */
+  ghostPosition?: import('./interpolate').ProjectedPoint
 }
 
 /** Cumulative GPS arc-length from `lapStartCts` to `cts`, walking only that lap's own samples (cheap

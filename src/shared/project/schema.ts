@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { referenceSchema } from './reference'
 import { MOTION_MODES } from '../types'
 import { FORMULA1_FONT_ID } from '../render/fonts'
 import { DEFAULT_THRESHOLD_METERS } from '../telemetry/laps'
@@ -584,6 +585,7 @@ export const telemetryDataSchema = z.object({
 })
 
 export const projectFileSchema = z.object({
+  reference: referenceSchema.optional(),
   version: z.literal(2),
   id: z.string(),
   /** Ordered, contiguous clips making up the timeline (see shared/types.ts ClipInfo). */

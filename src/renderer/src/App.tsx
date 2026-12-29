@@ -12,6 +12,7 @@ import { useFontStore } from './store/fontStore'
 import { detectLapTiming, fastestLapRange } from '@shared/telemetry/laps'
 import { formatTime } from '@shared/format'
 import { DELIVERY_PRESETS, SOURCE_QUALITY_PRESET_ID, findDeliveryPreset } from '@shared/export/deliveryPresets'
+import { ReferenceStatus } from './components/ReferenceSelector'
 import type { ImportProgress, ProjectPayload, RecentProject, UpdateCheckResult } from '@shared/types'
 import { DEFAULT_RENDER_WORKERS, renderWorkerCountSchema, type ExportFormat, type RenderWorkerCount } from '@shared/export/overlayExport'
 
@@ -109,10 +110,10 @@ function UpdateBanner({
 // Only persisted fields participate. Playback, selection and library edits
 // must not change the project's save indicator or close protection.
 function projectSnapshot() {
-  const { imported, projectGeneration, startFinish, startFinishRadiusM, sectorTiming, corners, excludedLaps,
+  const { imported, projectGeneration, startFinish, startFinishRadiusM, sectorTiming, corners, reference, excludedLaps,
     crossingAdjustmentsMs, ignoredCrossings, trimStartMs, trimEndMs, defaultFontFamily } = useProjectStore.getState()
   return [projectGeneration, imported, useWidgetStore.getState().widgets, startFinish, startFinishRadiusM,
-    sectorTiming, corners, excludedLaps, crossingAdjustmentsMs, ignoredCrossings, trimStartMs, trimEndMs, defaultFontFamily]
+    sectorTiming, corners, reference, excludedLaps, crossingAdjustmentsMs, ignoredCrossings, trimStartMs, trimEndMs, defaultFontFamily]
 }
 
 function App(): React.JSX.Element {
@@ -134,6 +135,7 @@ function App(): React.JSX.Element {
   const setStartFinish = useProjectStore((s) => s.setStartFinish)
   const startFinishRadiusM = useProjectStore((s) => s.startFinishRadiusM)
   const setStartFinishRadiusM = useProjectStore((s) => s.setStartFinishRadiusM)
+  const reference = useProjectStore(s => s.reference)
   const sectorTiming = useProjectStore((s) => s.sectorTiming)
   const corners = useProjectStore((s) => s.corners)
   const setCorners = useProjectStore((s) => s.setCorners)
@@ -354,7 +356,7 @@ function App(): React.JSX.Element {
     startFinish,
     startFinishRadiusM,
 
-    sectorTiming, corners,
+    sectorTiming, corners, reference,
 
     excludedLaps,
     crossingAdjustmentsMs,
@@ -369,7 +371,7 @@ function App(): React.JSX.Element {
     startFinish,
     startFinishRadiusM,
 
-    sectorTiming, corners,
+    sectorTiming, corners, reference,
 
     excludedLaps,
     crossingAdjustmentsMs,
@@ -462,6 +464,7 @@ function App(): React.JSX.Element {
 
       setCorners(project.corners ?? [])
       setSectorTiming(project.sectorTiming ?? { s1: null, s2: null })
+      useProjectStore.setState({ reference: project.reference })
 
       setExcludedLaps(project.excludedLaps ?? {})
       setCrossingAdjustmentsMs(project.crossingAdjustmentsMs)
@@ -491,6 +494,7 @@ function App(): React.JSX.Element {
 
       setCorners(project.corners ?? [])
       setSectorTiming(project.sectorTiming ?? { s1: null, s2: null })
+      useProjectStore.setState({ reference: project.reference })
 
       setExcludedLaps(project.excludedLaps ?? {})
       setCrossingAdjustmentsMs(project.crossingAdjustmentsMs)
@@ -524,6 +528,7 @@ function App(): React.JSX.Element {
 
       setCorners(project.corners ?? [])
       setSectorTiming(project.sectorTiming ?? { s1: null, s2: null })
+      useProjectStore.setState({ reference: project.reference })
 
       setExcludedLaps(project.excludedLaps ?? {})
       setCrossingAdjustmentsMs(project.crossingAdjustmentsMs)
@@ -555,7 +560,7 @@ function App(): React.JSX.Element {
         startFinish,
         startFinishRadiusM,
 
-        sectorTiming, corners,
+        sectorTiming, corners, reference,
 
         excludedLaps,
         crossingAdjustmentsMs,
@@ -585,7 +590,7 @@ function App(): React.JSX.Element {
     setCancelRequested(false)
     try {
       const path = await window.api.exportVideo(
-        { imported, widgets, startFinish, startFinishRadiusM, sectorTiming, corners, excludedLaps, crossingAdjustmentsMs, ignoredCrossings, trimStartMs, trimEndMs, defaultFontFamily },
+        { imported, widgets, startFinish, startFinishRadiusM, sectorTiming, corners, reference, excludedLaps, crossingAdjustmentsMs, ignoredCrossings, trimStartMs, trimEndMs, defaultFontFamily },
         exportPresetId === SOURCE_QUALITY_PRESET_ID ? undefined : exportPresetId,
         overlayRequest
       )
@@ -639,7 +644,7 @@ function App(): React.JSX.Element {
           startFinish,
           startFinishRadiusM,
 
-          sectorTiming, corners,
+          sectorTiming, corners, reference,
 
           excludedLaps,
           crossingAdjustmentsMs,
@@ -668,6 +673,7 @@ function App(): React.JSX.Element {
   function handleCancelExport(): void {
     setCancelRequested(true)
     window.api.cancelExport().catch((err) => {
+      setCancelRequested(false)
       console.error('[export] cancel request failed:', err)
     })
   }
@@ -701,6 +707,7 @@ function App(): React.JSX.Element {
                 document.querySelector('video')?.pause()
                 setShowSources(true)
               }}>{t('Sources')}</button>
+            {reference && <ReferenceStatus />}
             {imported && <span className="toolbar__saved-hint">{dirty ? t("Unsaved") : t("Saved")}</span>}
             <button
               className="import-button import-button--ghost"

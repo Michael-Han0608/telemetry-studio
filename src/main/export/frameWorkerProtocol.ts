@@ -10,6 +10,7 @@ export interface FrameWorkerData {
   startFinish: TimingLine | null
   startFinishRadiusM: number
   sectorTiming?: SectorTimingSettings
+  reference?: import('../../shared/project/reference').AlignedReference
   corners?: TrackCorner[]
   excludedLaps?: LapExclusionSet
   crossingAdjustmentsMs: CrossingAdjustments
